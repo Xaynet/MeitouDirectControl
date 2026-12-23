@@ -44,7 +44,7 @@ public sealed class Settings
     [Setting("Clean interface", Hint = "Hides the game's panels in direct control. Hold Alt to show them; Shift+G changes this option.", SubGroup = "Interface")]
     public bool CleanUi { get; set; } = true;
 
-    [Setting("Compass", Hint = "At the top: directions, known places and your map markers.", SubGroup = "Interface")]
+    [Setting("Compass", Hint = "At the top: directions, known places, your map markers and your companions.", SubGroup = "Interface")]
     public bool Compass { get; set; } = true;
 
     [Setting("Crosshair", Hint = "A crosshair at the centre of the screen instead of the cursor.", SubGroup = "Interaction")]
@@ -55,6 +55,9 @@ public sealed class Settings
 
     [Setting("Quick loot", Hint = "Shows what a body or container holds next to the crosshair, and takes it without opening a window.", SubGroup = "Interaction")]
     public bool QuickLoot { get; set; } = true;
+
+    [Setting("Idle companions", Hint = "Tells you when a companion stops working, for example because the mine is full.", SubGroup = "Interaction")]
+    public bool IdleNotices { get; set; } = true;
 
     [Setting("Attacked target", Hint = "Name, arrow and red outline of who you are attacking.", SubGroup = "Interaction")]
     public bool ShowTarget { get; set; } = true;

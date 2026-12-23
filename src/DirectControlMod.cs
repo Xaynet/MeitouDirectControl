@@ -13,7 +13,8 @@ public sealed class DirectControlMod : IMod
         var saved = context.AddSettings(settings);
         var fights = new FightWatch();
         var loot = new LootWatch();
-        var control = new Controller(context, settings, fights, loot);
+        var squad = new SquadWatch();
+        var control = new Controller(context, settings, fights, loot, squad);
 
         control.KeepCleanUi = clean => saved.Settings.First(s => s.Key == nameof(Settings.CleanUi)).Set(clean);
 
@@ -34,10 +35,14 @@ public sealed class DirectControlMod : IMod
         control.Threats.Key = context.AddKeyAction("next-target", "Direct control: next target (Q)", _ => { });
         control.Loot.AllKey = context.AddKeyAction("take-all", "Direct control: take all (R)", _ => { });
         control.Wheel.Sheet = Path.GetFullPath(Path.Combine(context.Folder, "wheel.png"));
-        control.Wheel.Key = context.AddKeyAction("quick-wheel", "Direct control: quick wheel (F)", _ => { });
+        control.Wheel.Key = context.AddKeyAction("quick-wheel", "Direct control: quick wheel (Tab)", _ => { });
+
+        control.Command.Key = context.AddKeyAction("command", "Direct control: command companions (V)", _ => { });
+        control.Command.SwitchKey = context.AddKeyAction("next-character", "Direct control: next character (X)", _ => { });
 
         context.AddSystem("fight-watch", _ => fights.ForWorld(), SystemAnchor.End);
         context.AddSystem("loot-watch", _ => loot.ForWorld(), SystemAnchor.End);
+        context.AddSystem("squad-watch", _ => squad.ForWorld(), SystemAnchor.End);
         context.AddFrame(control.Frame);
         context.AddCameraModifier(control);
         context.Log("ready: G turns direct control on");

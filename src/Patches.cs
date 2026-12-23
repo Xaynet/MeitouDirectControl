@@ -160,6 +160,13 @@ static class Patches
             __result = true;
             return false;
         }
+        // Tab cambia squadra: mentre si guida apre la ruota.
+        if (key == EngineKey.Tab && s_control.Host is { } game && s_control.Wheel.OwnsTab(game))
+        {
+            game.Session.Input.SetKey(key, true);
+            __result = true;
+            return false;
+        }
         if (key != EngineKey.Escape || !(s_control.Interaction.CloseList() || s_control.Wheel.Close())) return true;
         __result = true;
         return false;

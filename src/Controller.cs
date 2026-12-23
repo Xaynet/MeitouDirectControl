@@ -14,7 +14,7 @@ namespace MeitouDirectControl;
 /// Lo stato del controllo diretto. Gira tutto sul thread del gioco che disegna: non tocca mai il mondo, gli manda soltanto gli ordini
 /// che darebbe il giocatore (cosi' salvataggi, percorsi e collisioni restano quelli del gioco).
 /// </summary>
-sealed class Controller(ModContext context, Settings settings, FightWatch fights, LootWatch loot) : ICameraModifier
+sealed class Controller(ModContext context, Settings settings, FightWatch fights, LootWatch loot, SquadWatch squad) : ICameraModifier
 {
     /// <summary>Ogni quanti tick (30 al secondo) si ripete l'ordine di movimento, e la svolta che lo ripete subito.</summary>
     const int OrderEvery = 3;
@@ -64,8 +64,15 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
 
     Threats? _threats;
 
+    /// <summary>Gli ordini ai compagni, e i tasti per darli al volo e per cambiare personaggio.</summary>
+    public Companions Squad => _squad ??= new Companions(this, settings, fights, squad);
+    public Command Command => _command ??= new Command(this, settings, Squad);
+
+    Companions? _squad;
+    Command? _command;
+
     /// <summary>La ruota delle azioni rapide.</summary>
-    public QuickWheel Wheel => _quick ??= new QuickWheel(this, settings);
+    public QuickWheel Wheel => _quick ??= new QuickWheel(this, settings, Squad);
 
     QuickWheel? _quick;
 
@@ -207,6 +214,7 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
             _active = _moving = _autorun = _yield = false;
             _who = _target = null;
             _floor = null;
+            Squad.Reset();
         }
 
         var c = _active ? Lead(frame) : null;
@@ -226,9 +234,11 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
         Interaction.Step(frame);
         Threats.Step(frame);
         Wheel.Step(frame);
+        Command.Step(frame);
         if (!engaged) return;
 
         _host.Player.Follow = null;   // la visuale e' del mod: quella del gioco le toglierebbe il bersaglio
+        Squad.Watch(frame, _host.Player, c!);
         ShowFloor(frame, c!);
         Move(frame, c!);
     }
@@ -490,6 +500,11 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
         if (selected.Count > 0 && selected[0] != _who && Character(frame.Snapshot, selected[0]) is { IsPlayer: true } lead && !Dead(lead))
         {
             if (_moving) Halt(context.Enqueue);
+            if (_who is { } before && _host is { } host)
+            {
+                Squad.HandOver(host.Player, before, lead.Id);
+                frame.Notify($"Now controlling {lead.Name}");
+            }
             (_who, _target, _autorun) = (lead.Id, null, false);
             return lead;
         }

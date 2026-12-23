@@ -8,15 +8,19 @@ using Meitou.Simulation.Player;
 
 namespace MeitouDirectControl;
 
-/// <summary>La bussola in alto: punti cardinali, luoghi che il giocatore conosce gia' e segnalini messi sulla mappa.</summary>
+/// <summary>La bussola in alto: punti cardinali, luoghi che il giocatore conosce gia', segnalini messi sulla mappa e compagni di squadra.</summary>
 sealed class Compass(Controller control, Settings settings)
 {
     /// <summary>Mezza apertura della bussola, e fin dove si mostrano i luoghi (unita' del gioco, 10 al metro).</summary>
-    const float Half = MathF.PI / 2, Reach = 50000, Closest = 300;
+    const float Half = MathF.PI / 2, Reach = 50000, Closest = 300, ClosestMate = 60;
     const int MostPlaces = 8;
 
-    static readonly string[] s_points = ["N", "NE", "E", "SE", "S", "SO", "O", "NO"];
-    static readonly Vector4 s_ink = new(0.95f, 0.93f, 0.85f, 1), s_nest = new(0.9f, 0.4f, 0.3f, 1);
+    static readonly string[] s_points = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+    static readonly Vector4 s_ink = new(0.95f, 0.93f, 0.85f, 1), s_nest = new(0.9f, 0.4f, 0.3f, 1),
+        s_fallen = new(0.95f, 0.2f, 0.15f, 1);
+
+    /// <summary>Il colore dei compagni.</summary>
+    public static readonly Vector4 Mate = new(0.45f, 0.8f, 0.55f, 1);
 
     readonly record struct Place(string Name, Vector3 At, Vector4 Colour, float Distance);
 
@@ -61,7 +65,7 @@ sealed class Compass(Controller control, Settings settings)
         Place? ahead = null;
         float nearest = 0.09f;   // circa 8 gradi
         int n = 0;
-        foreach (var place in Places(player, snapshot, self.Position))
+        foreach (var place in Places(player, snapshot, self))
         {
             if (Across(place.At, self.Position) is not { } x) continue;
             float size = MathF.Round(6 * s);
@@ -83,14 +87,15 @@ sealed class Compass(Controller control, Settings settings)
     static float Fade(float x) => Math.Clamp((1 - MathF.Abs(x)) * 4, 0, 1);
 
     /// <summary>Solo cio' che la mappa del gioco mostra gia': i luoghi piu' vicini, piu' i propri avamposti e segnalini a qualunque distanza.</summary>
-    static IEnumerable<Place> Places(PlayerInterface player, WorldSnapshot snapshot, Vector3 from)
+    static IEnumerable<Place> Places(PlayerInterface player, WorldSnapshot snapshot, CharacterSnapshot self)
     {
+        var from = self.Position;
         var known = new List<Place>();
         var mine = new List<Place>();
-        void Add(List<Place> list, string name, Vector3 at, Vector4 colour, float reach)
+        void Add(List<Place> list, string name, Vector3 at, Vector4 colour, float reach, float closest = Closest)
         {
             float distance = Vector2.Distance(new(at.X, at.Z), new(from.X, from.Z));
-            if (distance >= Closest && distance <= reach) list.Add(new(name.Length > 0 ? name : "Unknown place", at, colour, distance));
+            if (distance >= closest && distance <= reach) list.Add(new(name.Length > 0 ? name : "Unknown place", at, colour, distance));
         }
 
         if (player.WorldMap.MapTowns?.Invoke() is { } towns)
@@ -107,6 +112,9 @@ sealed class Compass(Controller control, Settings settings)
             if (!outpost.Twin) Add(mine, outpost.Name, outpost.Position, WorldMap.PlayerColour, float.MaxValue);
         foreach (var pin in snapshot.MapPins)
             Add(mine, pin.Name, new(pin.X, 0, pin.Z), WorldMap.PinColourOf(pin.ColourIndex), float.MaxValue);
+
+        foreach (var mate in Companions.Mates(player, self))
+            Add(mine, mate.Down ? $"{mate.Name} (down)" : mate.Name, mate.Position, mate.Down ? s_fallen : Mate, Reach, ClosestMate);
 
         return known.OrderBy(p => p.Distance).Take(MostPlaces).Concat(mine);
     }

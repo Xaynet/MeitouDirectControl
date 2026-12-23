@@ -19,14 +19,16 @@ namespace MeitouDirectControl;
 /// La ruota delle azioni rapide: si tiene il tasto, si muove il mouse verso una voce e si lascia. Da' gli stessi ordini dei pulsanti del gioco,
 /// che con l'interfaccia pulita non si vedono.
 /// </summary>
-sealed class QuickWheel(Controller control, Settings settings)
+sealed class QuickWheel(Controller control, Settings settings, Companions squad)
 {
+    Companions Squad => squad;
+
     delegate void Act(QuickWheel wheel, ModFrame frame, PlayerInterface player, CharacterSnapshot self);
 
     /// <summary>Una voce: con <paramref name="Order"/> accende o spegne quell'ordine, altrimenti fa <paramref name="Do"/>.</summary>
     sealed record Entry(string Name, string Hint, CharacterOrders Order = CharacterOrders.None, Act? Do = null);
 
-    sealed record Page(string Name, Entry[] Entries);
+    sealed record Page(string Name, Entry[] Entries, bool Squad = false);
 
     static readonly Entry s_heal = new("Heal", "Bandage or repair: needs a kit, and standing still", Do: (wheel, frame, player, self) => wheel.Treat(frame, player, self));
 
@@ -50,6 +52,17 @@ sealed class QuickWheel(Controller control, Settings settings)
             new("Taunt", "Draws enemies to this character", CharacterOrders.Taunt),
             new("Sneak", "Slower, harder to see and hear", CharacterOrders.Sneak),
         ]),
+        new("Companions",
+        [
+            new("Follow", "Follows you, sneaks when you sneak and defends you", Do: (wheel, frame, player, _) => wheel.Squad.Follow(frame, player, guard: false)),
+            new("Guard", "Follows you as a bodyguard: also fights whoever attacks them", Do: (wheel, frame, player, _) => wheel.Squad.Follow(frame, player, guard: true)),
+            new("Wait", "Stops here and drops every order", Do: (wheel, frame, player, _) => wheel.Squad.Wait(frame, player)),
+            new("Go there", "Goes to the point under the crosshair and stays", Do: (wheel, frame, player, _) => wheel.Squad.GoThere(frame, player)),
+            new("Attack", "The enemy under the crosshair, or the one you are fighting", Do: (wheel, frame, player, _) => wheel.Squad.Attack(frame, player)),
+            new("Medic", "Treats the wounded nearby: needs a kit, and you standing still", Do: (wheel, frame, player, _) => wheel.Squad.Medic(frame, player)),
+            new("Carry", "Picks up a downed ally, or puts them down", Do: (wheel, frame, player, _) => wheel.Squad.Carry(frame, player)),
+            new("Passive", "Never attacks first, only defends", Do: (wheel, frame, player, _) => wheel.Squad.Passive(frame, player)),
+        ], Squad: true),
         new("Menus",
         [
             new("Inventory", "Opens the inventory", Do: (_, _, player, _) => player.ExecuteUiAction("inventory", "")),
@@ -87,22 +100,30 @@ sealed class QuickWheel(Controller control, Settings settings)
 
     WheelPick? _pick;
     CharacterId? _patient;
-    bool _down;
+    bool _down, _mates, _next, _previous;
     int _page;
     float _scroll;
 
-    /// <summary>L'azione da tasti del mod; senza un tasto scelto dal giocatore vale F.</summary>
+    /// <summary>L'azione da tasti del mod; senza un tasto scelto dal giocatore vale Tab.</summary>
     public ModKeyAction? Key { get; set; }
 
     public bool Open => _pick is not null;
+
+    /// <summary>Tab apre la ruota, finche' si guida e il giocatore non sceglie un altro tasto.</summary>
+    public bool OwnsTab(GameHost host) => control.LookLocked && Interaction.Rebound(host, Key) is null;
 
     public void Step(ModFrame frame)
     {
         if (control.Host is not { } host) return;
         bool down = !(frame.ModalOpen || frame.TextInputFocused || frame.DialogueOpen)
-            && Interaction.KeyHeld(host, Key, Meitou.Game.Host.Input.Key.F);
+            && Interaction.KeyHeld(host, Key, Meitou.Game.Host.Input.Key.Tab);
         bool fell = down && !_down;
         _down = down;
+        bool next = Interaction.KeyHeld(host, control.Interaction.Key, Meitou.Game.Host.Input.Key.E);
+        bool previous = Interaction.KeyHeld(host, control.Threats.Key, Meitou.Game.Host.Input.Key.Q);
+        int choose = Open && s_pages[_page].Squad ? (next && !_next ? 1 : 0) - (previous && !_previous ? 1 : 0) : 0;
+        (_next, _previous) = (next, previous);
+        if (choose != 0) squad.Choose(host.Player, choose);
 
         if (_pick is { } pick)
         {
@@ -114,19 +135,26 @@ sealed class QuickWheel(Controller control, Settings settings)
         {
             Show(0);
             _patient = Patient(host.Player, frame.Snapshot);
+            squad.Aim(host.Player);
+            _mates = Controller.Character(frame.Snapshot, control.Who) is { } self && Companions.Mates(host.Player, self).Any();
         }
     }
 
     /// <summary>Il mouse, finche' la ruota e' aperta.</summary>
     public void Move(Vector2 mouse) => _pick?.Move(mouse);
 
-    /// <summary>La rotella, finche' la ruota e' aperta: uno scatto cambia pagina. Gli scatti parziali si sommano.</summary>
+    /// <summary>La rotella, finche' la ruota e' aperta: uno scatto cambia pagina, in giu' la successiva. Gli scatti parziali si sommano.</summary>
     public void Scroll(float steps)
     {
         _scroll += steps;
         if (MathF.Abs(_scroll) < 1) return;
-        Show((_page + 1) % s_pages.Length);
+        Show(Next(_scroll < 0 ? 1 : -1));
     }
+
+    /// <summary>La pagina dei compagni c'e' solo quando se ne ha uno.</summary>
+    int Next(int step) => ControlMath.NextPage(_page, step, s_pages.Length, Has);
+
+    bool Has(int page) => _mates || !s_pages[page].Squad;
 
     /// <summary>Mostra una pagina, sempre col puntatore al centro.</summary>
     void Show(int page)
@@ -153,7 +181,9 @@ sealed class QuickWheel(Controller control, Settings settings)
 
     void Give(ModFrame frame, PlayerInterface player, Entry entry)
     {
-        if (Controller.Character(frame.Snapshot, control.Who) is not { Conscious: true } self) return;
+        if (Controller.Character(frame.Snapshot, control.Who) is not { } self) return;
+        // Da svenuti si possono ancora chiamare i compagni.
+        if (!self.Conscious && !s_pages[_page].Squad) return;
         if (entry.Do is { } act)
         {
             act(this, frame, player, self);
@@ -198,7 +228,7 @@ sealed class QuickWheel(Controller control, Settings settings)
     #region Disegno
 
     /// <summary>Le misure di wheel.png, come le scrive art/wheel.py: una riga di celle grandi per pagina, poi una di icone.</summary>
-    const float Cell = 640, Icon = 128, SheetWidth = Cell * 4, SheetHeight = Cell * 2 + Icon;
+    const float Cell = 640, Icon = 128, SheetWidth = Cell * 4, SheetHeight = Cell * 3 + Icon;
 
     /// <summary>Le celle grandi: l'anello, e le tre parti disegnate in alto che si girano verso la voce.</summary>
     enum Part { Ring, Wedge, Arc, Tip }
@@ -214,38 +244,59 @@ sealed class QuickWheel(Controller control, Settings settings)
         var centre = new Vector2(MathF.Round(player.Width / 2f), MathF.Round(player.Height / 2f));
         int? chosen = pick.Chosen;
         var entries = s_pages[_page].Entries;
+        var listeners = s_pages[_page].Squad ? squad.Listeners(player) : [];
         int firstIcon = s_pages.Take(_page).Sum(p => p.Entries.Length);
 
         Turned("ring", Part.Ring, 0, Vector4.One);
         if (chosen is { } to) Turned("wedge", Part.Wedge, Angle(to), new(0.62f, 0.5f, 0.28f, 0.75f));
         for (int i = 0; i < entries.Length; i++)
         {
-            bool on = On(self, entries[i]);
+            bool on = Lit(entries[i]);
             var ink = on ? s_on : s_ink;
             if (on) Turned($"arc-{i}", Part.Arc, Angle(i), s_on);
             var at = centre + pick.Way(i) * 113 * s;
             float icon = MathF.Round(34 * s);
             Image(controls, $"icon-{i}", new(MathF.Round(at.X - icon / 2), MathF.Round(at.Y - 7 * s - icon / 2), icon, icon),
-                new((firstIcon + i) * Icon, Cell * 2, Icon, Icon), 0, ink);
+                new((firstIcon + i) * Icon, Cell * 3, Icon, Icon), 0, ink);
             Interaction.Text(controls, $"wheel-name-{i}", entries[i].Name, at.X, at.Y + 10 * s, s * 0.7f, ink, 90 * s);
         }
+        if (s_pages[_page].Squad && control.Host is { } host)
+            squad.Draw(controls, player, centre.X + size / 2 + 20 * s, centre.Y, s,
+                $"[{Interaction.KeyName(host, control.Threats.Key, "Q")}] [{Interaction.KeyName(host, control.Interaction.Key, "E")}]");
         if (chosen is not null) Turned("tip", Part.Tip, MathF.Atan2(pick.At.X, -pick.At.Y), s_on);
 
         if (chosen is not { } picked)
         {
             Interaction.Text(controls, "wheel-picked", s_pages[_page].Name, centre.X, centre.Y - 20 * s, s * 1.05f, s_ink, 130 * s);
-            Interaction.Text(controls, "wheel-state", $"{_page + 1} / {s_pages.Length}", centre.X, centre.Y + 2 * s, s * 0.8f, s_ink with { W = 0.65f }, 126 * s);
-            Interaction.Text(controls, "wheel-hint", $"Move the mouse, then release    Wheel: {s_pages[(_page + 1) % s_pages.Length].Name}", centre.X, centre.Y + size / 2 + 6 * s, s * 0.85f, s_ink with { W = 0.8f }, 600 * s);
+            Interaction.Text(controls, "wheel-state", s_pages[_page].Squad ? Companions.Names(listeners) : $"{Enumerable.Range(0, _page + 1).Count(Has)} / {Enumerable.Range(0, s_pages.Length).Count(Has)}", centre.X, centre.Y + 2 * s, s * 0.8f, s_ink with { W = 0.65f }, 126 * s);
+            Interaction.Text(controls, "wheel-hint", $"Move the mouse, then release    Wheel: {s_pages[Next(1)].Name}", centre.X, centre.Y + size / 2 + 6 * s, s * 0.85f, s_ink with { W = 0.8f }, 600 * s);
             return;
         }
         var entry = entries[picked];
-        bool lit = On(self, entry);
+        bool lit = Lit(entry);
         string state = entry.Order != CharacterOrders.None ? lit ? "on" : "off"
+            : s_pages[_page].Squad ? About(entry)
             : entry == s_heal ? Controller.Character(player.Session.CurrentSnapshot, _patient)?.Name ?? self.Name
             : entry == s_speed ? Speed(self.RunSpeed) : "";
         Interaction.Text(controls, "wheel-picked", entry.Name, centre.X, centre.Y - 20 * s, s * 1.05f, s_ink, 130 * s);
         Interaction.Text(controls, "wheel-state", state, centre.X, centre.Y + 2 * s, s * 0.8f, lit ? s_on : s_ink with { W = 0.65f }, 126 * s);
         Interaction.Text(controls, "wheel-hint", entry.Hint, centre.X, centre.Y + size / 2 + 6 * s, s * 0.85f, s_ink, 600 * s);
+
+        bool Lit(Entry entry) => On(self, entry) || s_pages[_page].Squad && entry.Name switch
+        {
+            "Follow" => squad.Following(listeners, guard: false),
+            "Guard" => squad.Following(listeners, guard: true),
+            "Passive" => Companions.Has(listeners, CharacterOrders.Passive),
+            _ => false,
+        };
+
+        // A chi, o contro chi.
+        string About(Entry entry) => entry.Name switch
+        {
+            "Attack" => squad.Foe(player)?.Name ?? "no enemy",
+            "Carry" => squad.Load(player) is var load && load.Loaded.Count > 0 ? "put down" : load.Fallen?.Name ?? "nobody down",
+            _ => Companions.Names(listeners),
+        };
 
         float Angle(int index) => index * MathF.Tau / entries.Length;
         void Turned(string name, Part part, float angle, Vector4 colour) =>

@@ -116,4 +116,12 @@ public static class ControlMath
         }
         return solid;
     }
+
+    /// <summary>La pagina dopo (<paramref name="step"/> 1) o prima (-1), saltando quelle che adesso non ci sono.</summary>
+    public static int NextPage(int page, int step, int count, Func<int, bool> shown)
+    {
+        for (int i = 1; i <= count; i++)
+            if (((page + step * i) % count + count) % count is var next && shown(next)) return next;
+        return page;
+    }
 }

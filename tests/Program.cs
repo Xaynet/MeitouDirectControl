@@ -152,6 +152,43 @@ Check("ogni voce sta dove la si sceglie", new[] { 6, 8, 10 }.All(n => Enumerable
     return wheel.Chosen == i;
 })));
 
+Check("la rotella salta la pagina che non c'e'", ControlMath.NextPage(0, 1, 3, p => p != 1) == 2 && ControlMath.NextPage(2, -1, 3, p => p != 1) == 0);
+Check("la rotella gira nei due versi", ControlMath.NextPage(0, 1, 3, _ => true) == 1 && ControlMath.NextPage(0, -1, 3, _ => true) == 2);
+
+// Una lettera al secondo: L lavora, F fermo, C cammina, S segue, X lo ferma il giocatore. Dice a quali secondi arriva l'avviso.
+string Idles(string story)
+{
+    var notice = new IdleNotice<int>();
+    var told = new List<int>();
+    for (int i = 0; i < story.Length; i++)
+    {
+        if (story[i] == 'X') notice.Forget(1, i);
+        else if (notice.Update(1, story[i] == 'L', story[i] == 'F', story[i] == 'S', i)) told.Add(i);
+    }
+    return string.Join(",", told);
+}
+Check("chi smette di lavorare si segnala una volta, dopo 3 secondi", Idles("LLFFFFFFFF") == "5");
+Check("una pausa breve o chi non lavorava non si segnala", Idles("LFFLFFLFF") == "" && Idles("CCFFFFFF") == "");
+Check("chi e' richiamato o fermato dal giocatore non si segnala", Idles("LLSSFFFFFF") == "" && Idles("LLXLFFFFFF") == "");
+Check("chi si ferma e riparte non si segnala di continuo", Idles("LFFFFLFFFFLFFFF") == "4");
+
+string Presses(params float[] seconds)
+{
+    var key = new TapHold();
+    var seen = new List<Press>();
+    key.Update(false, 0.05f);
+    foreach (float time in seconds)
+    {
+        for (int i = 0; i < (int)MathF.Round(time / 0.05f); i++) seen.Add(key.Update(true, 0.05f));
+        seen.Add(key.Update(false, 0.05f));
+    }
+    return string.Join(" ", seen.Where(p => p != MeitouDirectControl.Press.Nothing));
+}
+Check("un tocco vale al rilascio", Presses(0.1f) == "Tap" && Presses(0.1f, 0.1f) == "Tap Tap");
+Check("tenuto vale una volta sola, e il rilascio non fa altro", Presses(1.5f) == "Hold" && Presses(1.5f, 0.1f) == "Hold Tap");
+var stale = new TapHold();
+Check("un tasto gia' premuto non conta", stale.Update(true, 1) == MeitouDirectControl.Press.Nothing && stale.Update(false, 1) == MeitouDirectControl.Press.Nothing);
+
 LootWish Press(bool all, bool theft, float seconds, LootPick? on = null, int scrollAt = -1)
 {
     var pick = on ?? new LootPick();

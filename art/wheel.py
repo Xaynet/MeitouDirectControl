@@ -140,8 +140,29 @@ def pick(d, s, im):
 def fast(d, s, im):
     for x in (20, 48, 76): line(d, [(x, 30), (x + 28, 64), (x, 98)], 12)
 
+def person(d, s, x, y, k):
+    d.ellipse(s(x - 12 * k, y, x + 12 * k, y + 24 * k), fill=WHITE); d.pieslice(s(x - 22 * k, y + 29 * k, x + 22 * k, y + 101 * k), 180, 360, fill=WHITE)
+def follow(d, s, im):
+    person(d, s, 88, 12, 1.15); person(d, s, 34, 54, 0.85)
+    line(d, [(22, 40), (22, 24), (46, 24)], 7); poly(d, [(42, 11), (60, 24), (42, 37)])
+def hourglass(d, s, im):
+    box(d, s, 26, 12, 102, 24, 4); box(d, s, 26, 104, 102, 116, 4)
+    poly(d, [(35, 28), (93, 28), (93, 36), (70, 64), (93, 92), (93, 100), (35, 100), (35, 92), (58, 64), (35, 36)])
+    poly(d, [(45, 36), (83, 36), (76, 45), (52, 45)], CLEAR); poly(d, [(64, 71), (80, 90), (48, 90)], CLEAR)
+def goto(d, s, im):
+    d.ellipse(s(14, 74, 114, 116), outline=WHITE, width=8 * K)
+    d.rectangle(s(42, 60, 86, 90), fill=CLEAR); box(d, s, 57, 12, 71, 66, 3); poly(d, [(38, 58), (90, 58), (64, 96)])
+def swords(d, s, im):
+    for m in (lambda x: x, lambda x: 128 - x):
+        g = lambda pts: [(m(x), y) for x, y in pts]
+        line(d, g([(98, 22), (38, 82)]), 20, CLEAR)
+        poly(d, g([(108, 12), (106, 30), (44, 92), (34, 82), (92, 20)]))
+        line(d, g([(24, 72), (54, 102)]), 9); line(d, g([(36, 90), (20, 106)]), 11)
+
 # Le pagine della ruota, nell'ordine di s_pages in src/QuickWheel.cs.
-PAGES = ((cross, shield, pin, flag, hammer, bow, horn, eye), (bag, bars, folded, flask, people, book, buoy, kit, pick, fast))
+PAGES = ((cross, shield, pin, flag, hammer, bow, horn, eye),
+         (follow, shield, hourglass, goto, swords, kit, buoy, flag),
+         (bag, bars, folded, flask, people, book, buoy, kit, pick, fast))
 sheet = Image.new("RGBA", (CELL * 4, CELL * len(PAGES) + ICON), CLEAR)
 at = 0
 for row, icons in enumerate(PAGES):

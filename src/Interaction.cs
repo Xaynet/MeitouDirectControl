@@ -295,6 +295,8 @@ sealed class Interaction(Controller control, Settings settings, FightWatch fight
             case WorldPicking.Picked.Seat: return Record(player.Furniture.PickSeat(at)?.Record);
             case WorldPicking.Picked.Cage: return Record(player.Furniture.PickCageAt(at)?.Cage.Record);
             case WorldPicking.Picked.Site: return Record(player.Build.PickSite(at)?.Record);
+            case WorldPicking.Picked.Rock: return Record(player.Furniture.PickRock(at)?.Record);
+            case WorldPicking.Picked.TownMachine: return player.TownMachines.PickAt(at)?.Shown.Name ?? "";
             case WorldPicking.Picked.Door: return "Door";
             default: return "";
         }
@@ -344,9 +346,17 @@ sealed class Interaction(Controller control, Settings settings, FightWatch fight
         if (control.Wheel.Open) return;
         var aim = Look(player);
         if (settings.Crosshair) Crosshair(controls, centre, s, aim);
-        if (!settings.Prompts || aim is not { InReach: true }) return;
+        if (!settings.Prompts || aim is not { InReach: true })
+        {
+            control.Command.Draw(controls, player, centre.X, centre.Y + 26 * s, s, named: false);
+            return;
+        }
         // Del bersaglio che si sta gia' attaccando dice tutto la scritta in alto.
-        if (settings.ShowTarget && _aimOf.Pointer == "attk" && Attacked is { } attacked && _aimOf.Who == attacked.Id) return;
+        if (settings.ShowTarget && _aimOf.Pointer == "attk" && Attacked is { } attacked && _aimOf.Who == attacked.Id)
+        {
+            control.Command.Draw(controls, player, centre.X, centre.Y + 26 * s, s, named: true);
+            return;
+        }
 
         if (control.Loot.Shown)
         {
@@ -363,11 +373,12 @@ sealed class Interaction(Controller control, Settings settings, FightWatch fight
         Text(controls, "verb", verb, centre.X, top, s, s_ink);
         if (_steal is { } steal)
             Progress(controls, centre.X - 60 * s, top + 26 * s, 120 * s, s, steal.Held / ActionList.HoldSeconds);
+        else control.Command.Draw(controls, player, centre.X, top + 24 * s, s, named: aim.Name.Length > 0);
     }
 
     string KeyName(GameHost host) => KeyName(host, Key, "E");
 
-    static string KeyName(GameHost host, ModKeyAction? key, string usual) => Rebound(host, key) is { } action ? host.Session.Bindings.Format(action) : usual;
+    public static string KeyName(GameHost host, ModKeyAction? key, string usual) => Rebound(host, key) is { } action ? host.Session.Bindings.Format(action) : usual;
 
     /// <summary>La lista a destra del mirino: la voce scelta e' evidenziata, quelle ostili sono rosse e si riempiono mentre si conferma.</summary>
     static void DrawList(List<UiControl> controls, ActionList list, Vector2 centre, float s, string key)
