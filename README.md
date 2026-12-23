@@ -2,12 +2,12 @@
 
 Mod per [MeitouClient](https://github.com/VlcekM/MeitouClient) (Kenshi): muovi il personaggio con WASD e blocchi la visuale in terza persona dietro di lui.
 
-> **Versione 0.1.0, non ancora provata in gioco.** Compila contro Meitou 0.46.2; sono stati provati solo i calcoli di visuale e movimento.
+> **Versione 0.1.1, non ancora provata in gioco.** Compila contro Meitou 0.46.2; sono stati provati solo i calcoli di visuale e movimento.
 
 ## Installazione
 
 1. Scarica `MeitouDirectControl-<versione>.zip` dalla pagina [Releases](https://github.com/Xaynet/MeitouDirectControl/releases) ed estrailo in `Kenshi/mods/`: deve risultare `Kenshi/mods/MeitouDirectControl/meitou.json`.
-2. Attiva il mod nel launcher di Meitou e avvia il gioco.
+2. Attiva il mod nel launcher di Meitou e avvia il gioco con **Main menu**, poi carica la partita dal menu. La prima volta non usare **Continue**: riparte con i soli mod registrati nel salvataggio. Dopo aver salvato con il mod attivo, Continue funziona.
 3. Seleziona un tuo personaggio e premi **G**.
 
 Se qualcosa non va, i messaggi del mod sono in `log.txt`, accanto all'eseguibile di Meitou.
