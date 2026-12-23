@@ -6,7 +6,7 @@ Mod per [MeitouClient](https://github.com/VlcekM/MeitouClient) (Kenshi): muovi i
 
 ## Installazione
 
-1. Copia la cartella `dist/MeitouDirectControl` in `Kenshi/mods/`.
+1. Scarica `MeitouDirectControl-<versione>.zip` dalla pagina [Releases](https://github.com/Xaynet/MeitouDirectControl/releases) ed estrailo in `Kenshi/mods/`: deve risultare `Kenshi/mods/MeitouDirectControl/meitou.json`.
 2. Attiva il mod nel launcher di Meitou e avvia il gioco.
 3. Seleziona un tuo personaggio e premi **G**.
 
