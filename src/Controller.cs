@@ -1,0 +1,378 @@
+using System.Numerics;
+using Meitou.Data.World;
+using Meitou.Game;
+using Meitou.Game.Host.Input;
+using Meitou.Modding;
+using Meitou.Simulation;
+using Meitou.Simulation.Movement;
+using Meitou.Simulation.Player;
+
+namespace MeitouDirectControl;
+
+/// <summary>
+/// Lo stato del controllo diretto. Gira tutto sul thread del gioco che disegna: non tocca mai il mondo, gli manda soltanto gli ordini
+/// che darebbe il giocatore (cosi' salvataggi, percorsi e collisioni restano quelli del gioco).
+/// </summary>
+sealed class Controller(ModContext context, Settings settings) : ICameraModifier
+{
+    /// <summary>Ogni quanti tick (30 al secondo) si ripete l'ordine di movimento, e la svolta che lo ripete subito.</summary>
+    const int OrderEvery = 3;
+    const float TurnCos = 0.995f;
+    const float LockRange = 400, KeyTurn = 2.2f, WallGap = 2, GroundGap = 2.5f;
+
+    static readonly InputAction[] s_taken =
+    [
+        InputAction.MoveForward, InputAction.MoveBack, InputAction.MoveLeft, InputAction.MoveRight, InputAction.RotateLeft,
+        InputAction.RotateRight, InputAction.PitchUp, InputAction.PitchDown, InputAction.ZoomIn, InputAction.ZoomOut, InputAction.Orbit,
+    ];
+
+    GameHost? _host;
+    bool _active, _moving, _autorun, _placed;
+    int _world = -1, _side = 1;
+    CharacterId? _who, _target;
+    float _yaw, _pitch = 0.25f, _wanted = 38, _distance = 38, _pivotY;
+    Vector2 _mouse, _sent;
+    float _wheel;
+    long _sentTick = long.MinValue;
+    (string Building, int Floor)? _floor;
+
+    /// <summary>Il controllo diretto guida la camera e il personaggio in questo momento.</summary>
+    public bool Engaged { get; private set; }
+
+    /// <summary>Il mouse gira la visuale (falso con Alt, una finestra o un menu aperti).</summary>
+    public bool LookLocked { get; private set; }
+
+    #region Tasti
+
+    public void Toggle(ModKeyContext key)
+    {
+        if (_active)
+        {
+            TurnOff(key.Enqueue);
+            key.Frame?.Notify("Controllo diretto: spento");
+            return;
+        }
+        if (key.Frame is not { } frame) return;
+        _who = null;
+        if (Lead(frame) is null)
+        {
+            frame.Notify("Seleziona prima un tuo personaggio", error: true);
+            return;
+        }
+        _active = true;
+        _placed = false;
+        frame.Notify("Controllo diretto: attivo");
+    }
+
+    public void ToggleWalk(ModKeyContext key)
+    {
+        if (!Engaged || Character(key.Snapshot, _who) is not { } c) return;
+        int goal = c.RunSpeed == SpeedMode.Walk ? SpeedMode.Free : SpeedMode.Walk;
+        int step = (goal - c.RunSpeed + SpeedMode.Count) % SpeedMode.Count;
+        key.Enqueue(new RunSpeedCommand([c.Id], step) { Tick = key.Tick });
+        key.Frame?.Notify(goal == SpeedMode.Walk ? "Cammina" : "Corri");
+    }
+
+    public void ToggleSneak(ModKeyContext key)
+    {
+        if (Engaged && _who is { } id) key.Enqueue(new OrdersCommand([id], CharacterOrders.Sneak) { Tick = key.Tick });
+    }
+
+    public void ToggleAutorun(ModKeyContext key)
+    {
+        if (Engaged) _autorun = !_autorun;
+    }
+
+    /// <summary>Destra, sinistra, centro.</summary>
+    public void NextShoulder(ModKeyContext key)
+    {
+        if (Engaged) _side = _side switch { 1 => -1, -1 => 0, _ => 1 };
+    }
+
+    public void ToggleLockOn(ModKeyContext key)
+    {
+        if (!Engaged || key.Frame is not { } frame) return;
+        if (_target is not null)
+        {
+            _target = null;
+            frame.Notify("Bersaglio sganciato");
+            return;
+        }
+        _target = FindTarget(frame);
+        if (Character(key.Snapshot, _target) is { } found) frame.Notify($"Bersaglio: {found.Name}");
+        else frame.Notify("Nessun bersaglio davanti a te", error: true);
+    }
+
+    #endregion
+
+    #region Fotogramma
+
+    /// <summary>Una volta a fotogramma: chi si controlla, chi ha il mouse, e l'ordine di movimento.</summary>
+    public void Frame(ModFrame frame)
+    {
+        _host = frame._host;
+        if (_world != frame.WorldNumber)
+        {
+            // Partita nuova o caricata: gli identificativi di prima non valgono piu'.
+            _world = frame.WorldNumber;
+            _active = _moving = _autorun = false;
+            _who = _target = null;
+            _floor = null;
+        }
+
+        var c = _active ? Lead(frame) : null;
+        if (_active && c is null) TurnOff(context.Enqueue);
+
+        bool engaged = c is not null && !frame.TitleOpen && !frame.PhotoModeActive && !frame.BuildModeActive
+            && !_host.Session.Camera.IsFree && !_host.Transitions.Covered;
+        if (engaged && !Engaged) _placed = false;
+        if (!engaged && _moving) Halt(context.Enqueue);
+        Engaged = engaged;
+        LookLocked = engaged && !frame.Alt && !frame.ModalOpen && !frame.TextInputFocused && !frame.ContextMenuOpen && !frame.DialogueOpen
+            && frame.UiVisible && frame.OpenScreens.Count == 0 && !_host.Player.UiCapturesPointer;
+        if (!engaged) return;
+
+        _host.Player.Follow = null;   // la visuale e' del mod: quella del gioco le toglierebbe il bersaglio
+        ShowFloor(frame, c!);
+        Move(frame, c!);
+    }
+
+    void Move(ModFrame frame, CharacterSnapshot c)
+    {
+        bool typing = frame.ModalOpen || frame.TextInputFocused || frame.DialogueOpen;
+        float forward = typing ? 0 : Axis(InputAction.MoveForward, InputAction.MoveBack);
+        float right = typing ? 0 : Axis(InputAction.MoveRight, InputAction.MoveLeft);
+        if (forward != 0) _autorun = false;
+        if (_autorun && !typing) forward = 1;
+
+        var heading = ControlMath.Heading(_yaw, forward, right);
+        if (heading == Vector2.Zero || !c.Conscious || !c.CarriedBy.IsNone)
+        {
+            if (_moving) Halt(context.Enqueue);
+            return;
+        }
+        if (frame.Paused) return;
+
+        _host!.Player.Steering = false;   // i tasti vincono sul tasto destro tenuto premuto
+        long tick = frame.Tick;
+        bool turned = Vector2.Dot(heading, _sent) < TurnCos;
+        if (_moving && tick >= _sentTick && tick - _sentTick < (turned ? 1 : OrderEvery)) return;
+
+        var from = c.Position;
+        float ahead = ControlMath.LookAhead(Speed(frame, c));
+        var to = new Vector3(from.X + heading.X * ahead, from.Y, from.Z + heading.Y * ahead);
+        // Su un pendio il punto segue il terreno; dentro un edificio, o su un ponte, resta all'altezza del personaggio.
+        float ground = _host.Session.Camera.GroundAt(to.X, to.Z, from.Y + 10);
+        if (MathF.Abs(ground - from.Y) < ahead) to.Y = ground;
+
+        context.Enqueue(new MoveOrder([c.Id], to) { Tick = tick, Points = new Dictionary<CharacterId, Vector3> { [c.Id] = to } });
+        (_moving, _sent, _sentTick) = (true, heading, tick);
+    }
+
+    void Halt(Action<SimCommand> enqueue)
+    {
+        _moving = false;
+        if (settings.StopOnRelease && _who is { } id) enqueue(new StopCommand([id]) { Tick = context.Tick });
+    }
+
+    void TurnOff(Action<SimCommand> enqueue)
+    {
+        if (_moving) Halt(enqueue);
+        if (Engaged && _host is not null) _host.Player.Follow = _who;   // il gioco continua a seguire lo stesso personaggio
+        _active = _autorun = Engaged = LookLocked = false;
+        _target = null;
+    }
+
+    /// <summary>Mostra il piano del personaggio, solo quando cambia: PagSu e PagGiu' restano utilizzabili.</summary>
+    void ShowFloor(ModFrame frame, CharacterSnapshot c)
+    {
+        if (!settings.FollowFloor) return;
+        (string, int)? now = frame.InteriorAt(c.Position + new Vector3(0, 2, 0)) is { } room ? (room.Building, room.Floor) : null;
+        if (now == _floor) return;
+        _floor = now;
+        if (now is { } inside) frame.ViewedFloor = inside.Item2;
+    }
+
+    #endregion
+
+    #region Visuale
+
+    /// <summary>Da un tick di controllo: raccoglie mouse e rotella e toglie i tasti alla camera strategica.</summary>
+    public void TakeCameraInput(ActionState actions)
+    {
+        if (!Engaged) return;
+        if (LookLocked) _mouse += actions.Input.MouseDelta;
+        _wheel += actions.Input.Wheel;
+        actions.Input.MouseDelta = Vector2.Zero;
+        actions.Input.Wheel = 0;
+        foreach (var action in s_taken) actions.Set(action, false, false, false);
+    }
+
+    /// <summary>Il puntatore e' stato messo al centro: anche il gioco deve cercare li' cio' che sta sotto.</summary>
+    public void PointerCentred(Vector2 window, Vector2 pixels)
+    {
+        if (_host is null) return;
+        _host.Session.Input.SetMousePosition(window.X, window.Y);
+        _host.Player.MouseMove(pixels);
+    }
+
+    public void ModifyCamera(ref CameraModifierContext view)
+    {
+        if (!Engaged || _host is null || view.IsFreeCamera || view.IsCinemaActive || view.IsPhotoModeActive) return;
+        if (Character(_host.Session.CurrentSnapshot, _who) is not { } c) return;
+
+        float dt = (float)Math.Min(view.DeltaTime, 0.1);
+        var feet = _host.Characters.TrackedPosition(c);
+        float height = c.TagHeight * settings.Height * (c.Down ? 0.4f : 1);
+        if (!_placed)
+        {
+            // Si parte da dove guardava il gioco, alla distanza lasciata l'ultima volta.
+            (_yaw, _distance, _pivotY, _placed) = (view.Camera.Yaw, _wanted, feet.Y + height, true);
+            (_mouse, _wheel) = (Vector2.Zero, 0);
+        }
+
+        Turn(c, feet, dt);
+        float y = feet.Y + height;
+        // Gradini e cadute si smorzano, uno spostamento netto (scale, teletrasporto) no.
+        _pivotY = MathF.Abs(y - _pivotY) > 12 ? y : _pivotY + (y - _pivotY) * ControlMath.Blend(14, dt);
+
+        var pivot = Shoulder(new Vector3(feet.X, _pivotY, feet.Z));
+        float room = Room(pivot, ControlMath.Back(_yaw, _pitch), _wanted);
+        // Un ostacolo avvicina la visuale subito, poi ci si riallontana con calma.
+        _distance = room < _distance ? room : _distance + (room - _distance) * ControlMath.Blend(8, dt);
+
+        view.Camera.Target = pivot;
+        view.Camera.Yaw = _yaw;
+        view.Camera.Pitch = _pitch;
+        view.Camera.Distance = _distance;
+        view.FieldOfViewOverride = settings.FieldOfView * MathF.PI / 180;
+
+        // La camera del gioco resta sul personaggio: da li' si caricano le zone, e da li' riparte quando si spegne il mod.
+        _host.Session.Camera.Place(new Vector2(feet.X, feet.Z), _yaw, _pitch, _wanted, feet.Y);
+    }
+
+    void Turn(CharacterSnapshot c, Vector3 feet, float dt)
+    {
+        var input = _host!.Session.Input;
+        // Anche il movimento che il prossimo tick non ha ancora preso: la visuale risponde a ogni fotogramma, non 30 volte al secondo.
+        if (LookLocked) _mouse += input._pending.MouseDelta;
+        input._pending.MouseDelta = Vector2.Zero;
+        _wheel += input._pending.Wheel;
+        input._pending.Wheel = 0;
+
+        float speed = 0.003f * settings.Sensitivity;
+        _yaw -= _mouse.X * speed;
+        _pitch += _mouse.Y * speed * (settings.InvertY ? -1 : 1);
+        if (!_host.Player.UiEditing)
+        {
+            _yaw += Axis(InputAction.RotateRight, InputAction.RotateLeft) * KeyTurn * dt;
+            _pitch += Axis(InputAction.PitchUp, InputAction.PitchDown) * KeyTurn * 0.5f * dt;
+            _wheel += Axis(InputAction.ZoomIn, InputAction.ZoomOut) * 6 * dt;
+        }
+        _wanted = ControlMath.Zoom(_wanted, _wheel);
+        (_mouse, _wheel) = (Vector2.Zero, 0);
+
+        if (_target is not null)
+        {
+            if (Character(_host.Session.CurrentSnapshot, _target) is { } foe && !Dead(foe) && foe.Id != c.Id
+                && Vector3.Distance(foe.Position, c.Position) < LockRange * 1.5f)
+                _yaw = ControlMath.EaseAngle(_yaw, ControlMath.YawTowards(feet, _host.Characters.TrackedPosition(foe)), 10, dt);
+            else _target = null;
+        }
+        _yaw = ControlMath.Wrap(_yaw);
+        _pitch = Math.Clamp(_pitch, ControlMath.MinPitch, ControlMath.MaxPitch);
+    }
+
+    /// <summary>Il punto guardato, spostato verso la spalla scelta senza finire dentro un muro.</summary>
+    Vector3 Shoulder(Vector3 pivot)
+    {
+        float side = settings.Shoulder * _side;
+        if (side == 0) return pivot;
+        var right = ControlMath.Right(_yaw) * MathF.Sign(side);
+        var way = new Vector3(right.X, 0, right.Y);
+        float reach = MathF.Abs(side);
+        if (settings.Collision && _host!.Player.Picking.FaceHit(pivot, way, reach + WallGap) is { } wall)
+            reach = Math.Clamp(wall - WallGap, 0, reach);
+        return pivot + way * reach;
+    }
+
+    /// <summary>Quanto ci si puo' allontanare da <paramref name="pivot"/> prima di un muro o del terreno.</summary>
+    float Room(Vector3 pivot, Vector3 back, float wanted)
+    {
+        if (!settings.Collision) return wanted;
+        float room = wanted;
+        if (_host!.Player.Picking.FaceHit(pivot, back, wanted + WallGap) is { } wall) room = MathF.Min(room, wall - WallGap);
+
+        var rig = _host.Session.Camera;
+        const int steps = 12;
+        for (int i = 1; i <= steps; i++)
+        {
+            float at = room * i / steps;
+            var p = pivot + back * at;
+            float ground = rig.BasementFloors?.Invoke(p.X, p.Z) ?? rig._ground(p.X, p.Z);
+            if (p.Y >= ground + GroundGap) continue;
+            room = room * (i - 1) / steps;
+            break;
+        }
+        return MathF.Max(room, 3);
+    }
+
+    #endregion
+
+    #region Personaggi
+
+    /// <summary>Il personaggio da controllare: il primo selezionato se e' tuo, altrimenti quello di prima.</summary>
+    CharacterSnapshot? Lead(ModFrame frame)
+    {
+        var selected = frame.Selected;
+        if (selected.Count > 0 && selected[0] != _who && Character(frame.Snapshot, selected[0]) is { IsPlayer: true } lead && !Dead(lead))
+        {
+            if (_moving) Halt(context.Enqueue);
+            (_who, _target, _autorun) = (lead.Id, null, false);
+            return lead;
+        }
+        return Character(frame.Snapshot, _who) is { IsPlayer: true } same && !Dead(same) ? same : null;
+    }
+
+    /// <summary>Chi sta sotto il mirino, altrimenti il piu' vicino al centro dello schermo.</summary>
+    CharacterId? FindTarget(ModFrame frame)
+    {
+        if (Character(frame.Snapshot, _who) is not { } self) return null;
+        if (Character(frame.Snapshot, frame.Hovered) is { IsPlayer: false } pointed && !Dead(pointed)) return pointed.Id;
+
+        var centre = frame.ScreenSize / 2;
+        float best = frame.ScreenSize.Y * 0.35f;
+        CharacterId? found = null;
+        foreach (var c in frame.Snapshot.Characters)
+        {
+            if (c.IsPlayer || Dead(c) || !c.Conscious || Vector3.Distance(c.Position, self.Position) > LockRange) continue;
+            if (frame.Project(c.Position + new Vector3(0, KenshiCamera.TrackHeight, 0)) is not { } pixel) continue;
+            float off = Vector2.Distance(pixel, centre);
+            if (off < best) (best, found) = (off, c.Id);
+        }
+        return found;
+    }
+
+    static CharacterSnapshot? Character(WorldSnapshot snapshot, CharacterId? id)
+    {
+        if (id is not { } wanted) return null;
+        foreach (var c in snapshot.Characters)
+            if (c.Id == wanted) return c;
+        return null;
+    }
+
+    static bool Dead(CharacterSnapshot c) => c.Body is { Dead: true };
+
+    static float Speed(ModFrame frame, CharacterSnapshot c)
+    {
+        if (Character(frame.PreviousSnapshot, c.Id) is not { } before) return 0;
+        var step = c.Position - before.Position;
+        return new Vector2(step.X, step.Z).Length() * 30;
+    }
+
+    float Axis(InputAction plus, InputAction minus) => (Held(plus) ? 1 : 0) - (Held(minus) ? 1 : 0);
+
+    bool Held(InputAction action) => _host is not null && _host.Session.Bindings.IsHeld(action, _host.Session.Input);
+
+    #endregion
+}

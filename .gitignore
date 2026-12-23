@@ -1,0 +1,7 @@
+.tools/
+.claude/
+bin/
+obj/
+dist/
+*.user
+.vs/

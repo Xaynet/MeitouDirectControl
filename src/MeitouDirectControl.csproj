@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Version>0.1.0</Version>
+    <!-- Niente percorsi del PC di chi compila dentro la DLL. -->
+    <DebugType>none</DebugType>
+    <PathMap>$(MSBuildProjectDirectory)=/src</PathMap>
+    <!-- Il mod usa alcuni membri interni del gioco: vanno ricontrollati a ogni versione di Meitou. -->
+    <MeitouPublicized>true</MeitouPublicized>
+    <MeitouVersion Condition="'$(MeitouVersion)' == ''">0.46.2</MeitouVersion>
+    <ModFolder>$(MSBuildProjectDirectory)/../dist/MeitouDirectControl/</ModFolder>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Meitou.References" Version="$(MeitouVersion)" PrivateAssets="all" />
+  </ItemGroup>
+
+  <Target Name="PackMod" AfterTargets="Build">
+    <ItemGroup>
+      <ModFile Include="$(TargetPath);$(MSBuildProjectDirectory)/../mod/*.*;$(MSBuildProjectDirectory)/../LICENSE" />
+    </ItemGroup>
+    <Copy SourceFiles="@(ModFile)" DestinationFolder="$(ModFolder)" />
+  </Target>
+
+</Project>
