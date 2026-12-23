@@ -1,80 +1,100 @@
 # Meitou Direct Control
 
-Mod per [MeitouClient](https://github.com/VlcekM/MeitouClient) (Kenshi): muovi il personaggio con WASD e blocchi la visuale in terza persona dietro di lui.
+A mod for [MeitouClient](https://github.com/VlcekM/MeitouClient) (Kenshi): move your character with WASD, with the camera locked in third person behind them.
 
-> **Versione 0.14.0.** Movimento, visuale, scale, mirino, tasto Interagisci, lista delle azioni, bersaglio, tenuta, interfaccia pulita, bussola, frecce degli attaccanti, camera viva, ruota delle azioni e loot rapido sono stati provati in gioco; bersaglio successivo in parte; mandare un compagno a minare e' stato provato; gli altri ordini, il cambio di personaggio e l'elenco della squadra sono ancora da provare. Compilata contro Meitou 0.46.2.
+> **Version 0.14.0.** Tested in game: movement, camera, stairs, crosshair, Interact key, action list, target, staying power bar, clean interface, compass, attacker arrows, live camera, action wheel, quick loot, and sending a companion to mine. Partly tested: next target. Not tested in game yet: the other companion orders, switching character, the squad roster, and opening the wheel with Tab. Built against Meitou 0.46.2.
 
-## Installazione
+## Installation
 
-1. Scarica `MeitouDirectControl-<versione>.zip` dalla pagina [Releases](https://github.com/Xaynet/MeitouDirectControl/releases) ed estrailo in `Kenshi/mods/`: deve risultare `Kenshi/mods/MeitouDirectControl/meitou.json`.
-2. Attiva il mod nel launcher di Meitou e avvia il gioco con **Main menu**, poi carica la partita dal menu. La prima volta non usare **Continue**: riparte con i soli mod registrati nel salvataggio. Dopo aver salvato con il mod attivo, Continue funziona.
-3. Seleziona un tuo personaggio e premi **G**: un avviso dice la versione del mod in uso.
+1. Download `MeitouDirectControl-<version>.zip` from the [Releases](https://github.com/Xaynet/MeitouDirectControl/releases) page and extract it into `Kenshi/mods/`. You should end up with `Kenshi/mods/MeitouDirectControl/meitou.json`.
+2. Enable the mod in the Meitou launcher, start the game with **Main menu**, then load your save from the menu. Don't use **Continue** the first time: it restarts with only the mods recorded in the save. Once you have saved with the mod enabled, Continue works.
+3. Select one of your characters and press **G**: a notice shows the version of the mod in use.
 
-Se qualcosa non va, i messaggi del mod sono in `log.txt`, accanto all'eseguibile di Meitou.
+If something goes wrong, the mod's messages are in `log.txt`, next to the Meitou executable.
 
-## Comandi
+## Controls
 
-| Tasto | Azione |
+| Key | Action |
 |---|---|
-| G | Attiva o spegne il controllo diretto |
-| W A S D | Muovi il personaggio rispetto alla visuale (sono i tasti della camera impostati nel gioco) |
-| Mouse, rotella | Gira la visuale, avvicina o allontana |
-| E | Interagisci con cio' che sta sotto il mirino: un tocco fa l'azione scritta, tenuto apre la lista delle altre |
-| Davanti a un corpo o a una cassa | Compare l'elenco del contenuto: rotella per scorrere, E prende l'oggetto, R prende tutto tranne cio' che e' indossato, E tenuto apre le altre azioni. Se e' un furto l'elenco e' rosso: E o R tenuti rubano, un tocco di E apre le altre azioni |
-| Lista aperta | Rotella o W / S per scorrere, E per confermare; Esc, tasto destro o A / D per annullare |
-| Q | Attacca il bersaglio successivo: prima chi ti sta attaccando, poi gli ostili in vista entro 30 metri |
-| Tab (tenuto) | Ruota delle azioni: muovi il mouse verso una voce e lascia; la rotella cambia pagina. *Orders*: Heal, Block, Hold, Passive, Jobs, Ranged, Taunt, Sneak. *Companions* (solo se hai compagni di squadra): Follow, Guard, Wait, Go there, Attack, Medic, Carry, Passive; accanto c'e' l'elenco dei compagni con cosa fanno, e Q / E scelgono a chi vanno gli ordini. *Menus*: Inventory, Stats, Map, Tech, Squad, Wiki, Rescue, Medic, Prospect, Speed. Al centro, Esc o tasto destro annullano |
-| V | Comanda i compagni su cio' che punti: un nemico, attaccano; una miniera o una macchina, ci lavorano; un cantiere, costruiscono; un alleato a terra, lo raccolgono; un compagno, segue o aspetta; il terreno, ci vanno. Tenuto, tornano tutti a seguirti |
-| X | Passa a guidare il prossimo della squadra |
-| Alt (tenuto) | Libera il puntatore e fa tornare i pannelli; come nel gioco, evidenzia gli oggetti a terra e i personaggi |
-| Shift+G | Interfaccia pulita o completa |
-| Tasto destro | Come nel gioco: ordina o cammina verso il punto sotto il mirino |
-| Z | Cammina o corri |
-| U | Avanza da solo; W o S lo interrompono |
-| N | Aggancia la visuale al bersaglio davanti a te, o lo sgancia |
-| Shift+X | Spalla destra, sinistra, centro |
-| Shift+C | Furtivita' |
+| G | Turns direct control on or off |
+| W A S D | Move the character relative to the camera (these are the camera keys set in the game) |
+| Mouse, wheel | Turn the camera, zoom in or out |
+| E | Interact with what is under the crosshair: a tap does the action shown, holding opens the list of the others |
+| Facing a body or a container | A list of the contents appears: wheel to scroll, E takes the item, R takes everything except worn gear, holding E opens the other actions. If it is theft the list is red: holding E or R steals, tapping E opens the other actions |
+| List open | Wheel or W / S to scroll, E to confirm; Esc, right click or A / D to cancel |
+| Q | Attacks the next target: first whoever is attacking you, then hostiles in sight within 30 metres |
+| Tab (held) | Action wheel: move the mouse towards an entry and release; the mouse wheel changes page. *Orders*: Heal, Block, Hold, Passive, Jobs, Ranged, Taunt, Sneak. *Companions* (only if you have squad mates): Follow, Guard, Wait, Go there, Attack, Medic, Carry, Passive; next to it is a roster of your companions and what they are doing, and Q / E choose who gets the orders. *Menus*: Inventory, Stats, Map, Tech, Squad, Wiki, Rescue, Medic, Prospect, Speed. Releasing in the centre, Esc or right click cancels |
+| V | Orders your companions to act on what you point at: an enemy, they attack; a mine or machine, they work it; a construction site, they build it; a downed ally, one picks them up; a companion, they follow or wait; the ground, they go there. Held, everyone goes back to following you |
+| X | Switches control to the next member of the squad |
+| Alt (held) | Frees the pointer and brings the panels back; as in the base game, highlights items on the ground and characters |
+| Shift+G | Clean or full interface |
+| Right click | As in the base game: gives an order or walks to the point under the crosshair |
+| Z | Walk or run |
+| U | Auto-run; W or S stops it |
+| N | Locks the camera on the target in front of you, or releases it |
+| Shift+X | Right, left or centre shoulder |
+| Shift+C | Sneak |
 
-I tasti del mod si cambiano nella pagina Controls. Sensibilita', campo visivo, altezza, spalla, collisioni, mirino, scritte, interfaccia pulita, bussola, bersaglio attaccato e distanza di interazione sono nella pagina Mods delle impostazioni.
-Tab nel gioco cambia squadra: lo fa ancora con il controllo diretto spento o tenendo Alt, oppure scegliendo un altro tasto per la ruota.
-Selezionando un altro personaggio (ritratto o tasti numerici) si passa a controllare lui.
+The mod's keys can be changed on the Controls page. Sensitivity, field of view, height, shoulder, collisions, crosshair, labels, clean interface, compass, attacked target and interaction distance are on the Mods page of the settings.
 
-In gioco le scritte del mod sono in inglese, come quelle di Kenshi.
+In the base game Tab changes squad. It still does while direct control is off or while you hold Alt, or if you choose another key for the wheel.
 
-## Limiti
+Selecting another character (portrait or number keys) switches control to them.
 
-- Il movimento usa gli ordini del gioco: davanti a un ostacolo il personaggio puo' aggirarlo invece di fermarsi.
-- Le azioni ostili (attaccare chi non e' ostile, rubare, rapire, stordire) sono in rosso e si confermano tenendo premuto E per mezzo secondo.
-- Il loot rapido compare entro 3 metri e mezzo, mai in combattimento o in pausa, e solo su corpi a terra e casse aperte. Spazio, peso, furti e testimoni li decide il gioco. Su un server altrui l'elenco non compare: resta la finestra del gioco.
-- Mentre attacchi, in alto compaiono nome e distanza del bersaglio, che ha anche una freccia e un contorno rossi.
-- Frecce rosse intorno al mirino indicano chi ti attacca da fuori dallo schermo: in alto davanti, in basso alle spalle, piu' grandi se vicini.
-- Con l'interfaccia pulita ora, soldi e velocita' compaiono in basso a destra per qualche secondo quando soldi o velocita' cambiano; reati e taglia restano in basso a sinistra finche' durano.
-- La bussola mostra solo i luoghi che la mappa conosce gia': gli 8 piu' vicini entro 5 km, piu' i tuoi avamposti, segnalini e compagni di squadra (in verde, in rosso se a terra). In rosso campi e nidi. Il nome compare quando il luogo e' davanti a te.
-- La cura della ruota vale per il ferito non ostile sotto il mirino, altrimenti per te. Serve il kit adatto, e il gioco non cura chi sta combattendo; muoversi la interrompe. Rescue e Medic cercano una volta sola un alleato da soccorrere; per renderli lavori fissi usa Shift e il pulsante del gioco.
-- Gli ordini ai compagni valgono per quello sotto il mirino, altrimenti per quello scelto nell'elenco (a qualunque distanza, e la scelta vale anche per V), altrimenti per tutta la squadra entro 200 metri. Finito Attack, Medic o Carry, chi ti seguiva torna a seguirti. Attack accetta solo nemici ostili o il tuo bersaglio. Un compagno svenuto non riceve ordini; se svieni tu, puoi ancora darne.
-- Un avviso dice quando un compagno che lavorava resta fermo; si spegne con "Idle companions" nella pagina Mods.
-- Chi mina o lavora continua finche' non lo richiami (V tenuto). Quanti possono lavorare insieme a una macchina lo decide il gioco.
-- Passando a un compagno che ti seguiva, il personaggio di prima e gli altri seguono lui; chi combatte o lavora continua. V in multiplayer e' anche il tasto per parlare: cambia uno dei due nella pagina Controls.
-- La camera reagisce: nello scontro si allontana e si alza, in furtivita' si abbassa, al chiuso si avvicina, di corsa allarga la vista, e un colpo subito la scuote. La rotella ha la precedenza finche' la situazione non cambia; ogni effetto si spegne nella pagina Mods.
-- La barra di tenuta dice quanto manca prima che un personaggio cada: segue la parte vitale (testa, petto, addome) o il sangue piu' vicini alla soglia di svenimento, non la media delle ferite. La sagoma accanto, quando e' ferito, mostra dove.
-- Muoversi annulla l'ordine in corso, anche un attacco. Dopo aver premuto E bisogna lasciare e ripremere i tasti di movimento per riprendere il controllo. Il combattimento resta quello automatico di Kenshi.
-- In multiplayer server e giocatori devono avere tutti lo stesso mod.
-- Windows e Linux. Su macOS non e' supportato.
-- Usa alcune parti interne di Meitou: dopo un aggiornamento del gioco puo' servire ricompilarlo o correggerlo.
+## Notes and limits
 
-## Compilare
+### Movement and camera
 
-Serve l'SDK .NET 11.
+- Movement uses the game's own orders: the character may walk around an obstacle instead of stopping in front of it.
+- Moving cancels the current order, including an attack. After pressing E, release the movement keys and press them again to take control back.
+- The camera reacts: it pulls back and rises in a fight, lowers when sneaking, moves closer indoors, widens the view when running, and shakes when you are hit. The mouse wheel takes priority until the situation changes. Each effect can be turned off on the Mods page.
+
+### Interaction and loot
+
+- Hostile actions (attacking someone who isn't hostile, stealing, kidnapping, knocking out) are shown in red and are confirmed by holding E for half a second.
+- Quick loot appears within 3.5 metres, never in combat or while paused, and only for downed bodies and unlocked containers. The game decides space, weight, theft and witnesses. When you play on someone else's server the list doesn't appear and the game's own window is used.
+
+### Combat
+
+- Combat is still Kenshi's automatic combat.
+- While you attack, the target's name and distance appear at the top, and the target gets a red arrow and outline.
+- Red arrows around the crosshair show attackers who are off screen: at the top if they are ahead, at the bottom if behind, larger when close.
+- The staying power bar shows how close a character is to going down. It follows the vital part (head, chest, stomach) or the blood level nearest to the knock-out threshold, not the average of the wounds. The figure beside it, shown when they are hurt, tells you where.
+
+### Companions
+
+- Orders go to the companion under the crosshair; otherwise to the one chosen in the roster, at any distance (the choice also applies to V); otherwise to the whole squad within 200 metres.
+- After Attack, Medic or Carry, whoever was following you goes back to following you. Attack only accepts hostile enemies or your own target. An unconscious companion takes no orders; if you are knocked out, you can still give them.
+- Companions who mine or work carry on until you call them back (hold V). The game decides how many can work at a machine together.
+- A notice tells you when a companion who was working stops. Turn it off with "Idle companions" on the Mods page.
+- When you switch to a companion who was following you, your previous character and the others follow them. Anyone fighting or working carries on.
+- Heal on the wheel treats the wounded, non-hostile character under the crosshair, otherwise yourself. It needs the right kit, the game won't treat someone who is fighting, and moving interrupts it.
+- Rescue and Medic on the Menus page look once for an ally to help. To make them permanent jobs, use Shift and the game's own button.
+
+### Interface
+
+- With the clean interface, time, money and speed appear at the bottom right for a few seconds when money or speed changes. Crimes and bounties stay at the bottom left for as long as they last.
+- The compass only shows places your map already knows: the 8 nearest within 5 km, plus your outposts, map pins and squad mates (green, or red when down). Camps and nests are red. A name appears when the place is in front of you.
+
+### Compatibility
+
+- In multiplayer, the server and all players need the same mod. V is also the push-to-talk key there: change one of the two on the Controls page.
+- Windows and Linux. macOS is not supported.
+- The mod uses some of Meitou's internals: after a game update it may need to be rebuilt or fixed.
+
+## Building
+
+Requires the .NET 11 SDK.
 
 ```
 dotnet build src/MeitouDirectControl.csproj -c Release
 dotnet run --project tests/ControlMath.Tests.csproj
 ```
 
-Il mod pronto finisce in `dist/MeitouDirectControl`. Per un'altra versione del gioco aggiungi `-p:MeitouVersion=x.y.z`.
+The finished mod is written to `dist/MeitouDirectControl`. For another version of the game add `-p:MeitouVersion=x.y.z`.
 
-Le immagini della ruota (`mod/wheel.png`) le disegna `art/wheel.py`, che richiede Python con Pillow.
+The wheel images (`mod/wheel.png`) are drawn by `art/wheel.py`, which needs Python with Pillow.
 
-## Licenza
+## License
 
-GPL-3.0-or-later, come MeitouClient. Vedi [LICENSE](LICENSE).
+GPL-3.0-or-later, like MeitouClient. See [LICENSE](LICENSE).
