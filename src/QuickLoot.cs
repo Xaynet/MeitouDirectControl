@@ -38,11 +38,19 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
 
     public ModKeyAction? AllKey { get; set; }
 
+    /// <summary>Apre la finestra del gioco; senza un tasto scelto dal giocatore vale F.</summary>
+    public ModKeyAction? WindowKey { get; set; }
+
     /// <summary>L'elenco e' in vista, con almeno un oggetto.</summary>
     public bool Shown => _shown is { Items.Count: > 0 };
 
-    /// <summary>R prende tutto, finche' il giocatore non sceglie un altro tasto.</summary>
-    public bool OwnsR(GameHost host) => Shown && Interaction.Rebound(host, AllKey) is null;
+    /// <summary>Davanti a un elenco R e F sono del loot, finche' il giocatore non sceglie altri tasti.</summary>
+    public bool Owns(GameHost host, Meitou.Game.Host.Input.Key key) => Shown && key switch
+    {
+        Meitou.Game.Host.Input.Key.R => Interaction.Rebound(host, AllKey) is null,
+        Meitou.Game.Host.Input.Key.F => Interaction.Rebound(host, WindowKey) is null,
+        _ => false,
+    };
 
     public bool Pressing => Shown && _pick.Pressing;
 
@@ -73,7 +81,9 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
         if (_shown is not { Items.Count: > 0 } shown) return LootWish.Nothing;
 
         _pick.Fit(shown.Items.Count);
-        var wish = _pick.Update(one, Interaction.KeyHeld(host, AllKey, Meitou.Game.Host.Input.Key.R), shown.Theft, dt);
+        var wish = _pick.Update(one, Interaction.KeyHeld(host, AllKey, Meitou.Game.Host.Input.Key.R), shown.Theft, dt,
+            Interaction.KeyHeld(host, WindowKey, Meitou.Game.Host.Input.Key.F));
+        if (wish == LootWish.Window) OpenWindow(player, self!.Id, shown.Holder);
         if (wish is not (LootWish.Take or LootWish.TakeAll)) return wish;
 
         // Finche' l'elenco non e' quello di dopo l'ultima presa, gli stessi posti possono essere di altri oggetti.
@@ -82,6 +92,19 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
         if (tokens.Count == 0) frame.Notify("Only worn gear is left: take it one by one");
         else Take(player, self!.Id, shown.Holder, tokens);
         return wish;
+    }
+
+    /// <summary>La finestra completa, come dal menu del gioco. Un corpo gia' aperto da noi basta smettere di nasconderlo.</summary>
+    void OpenWindow(PlayerInterface player, CharacterId self, object holder)
+    {
+        control.YieldToOrder();
+        if (holder is string container) player.ContextMenuWindow.OpenContainer(container, true);
+        else if (holder is CharacterId body)
+        {
+            bool ready = _opened is { Open: true, Closing: false } opened && opened.Body == body;
+            _opened = null;
+            if (!ready) player.Say(new OpenLootOrder([self], body) { Tick = player.Session.CommandTick });
+        }
     }
 
     void Take(PlayerInterface player, CharacterId self, object holder, List<InventoryItemToken> tokens)
@@ -144,7 +167,7 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
     }
 
     /// <summary>L'elenco accanto al mirino, con lo stesso aspetto della lista delle azioni.</summary>
-    public void Draw(List<UiControl> controls, string title, Vector2 centre, float s, string key, string allKey)
+    public void Draw(List<UiControl> controls, string title, Vector2 centre, float s, string key, string allKey, string windowKey)
     {
         if (_shown is not { Items.Count: > 0 } shown) return;
         const int most = 7;
@@ -178,7 +201,7 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
         y += 3 * s;
         Interaction.Text(controls, "loot-help", shown.Theft ? $"Hold [{key}] Steal    Hold [{allKey}] Steal all" : $"[{key}] Take    [{allKey}] Take all",
             middle, y, s * 0.85f, faint, inner);
-        Interaction.Text(controls, "loot-more", (total > 1 ? "Wheel: scroll    " : "") + (shown.Theft ? $"Tap [{key}]: more" : $"Hold [{key}]: more"),
+        Interaction.Text(controls, "loot-more", (total > 1 ? "Wheel: scroll    " : "") + (shown.Theft ? $"Hold [{windowKey}]: open    Tap [{key}]: more" : $"[{windowKey}]: open    Hold [{key}]: more"),
             middle, y + 21 * s, s * 0.75f, faint with { W = 0.5f }, inner);
     }
 }

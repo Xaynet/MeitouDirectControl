@@ -189,6 +189,20 @@ Check("tenuto vale una volta sola, e il rilascio non fa altro", Presses(1.5f) ==
 var stale = new TapHold();
 Check("un tasto gia' premuto non conta", stale.Update(true, 1) == MeitouDirectControl.Press.Nothing && stale.Update(false, 1) == MeitouDirectControl.Press.Nothing);
 
+// F davanti all'elenco: un tocco apre la finestra, ma se e' un furto va tenuto.
+LootWish Window(bool theft, float seconds, bool already = false)
+{
+    var pick = new LootPick();
+    pick.Update(false, false, theft, 0.05f, already);
+    for (float t = 0; t < seconds; t += 0.05f)
+        if (pick.Update(false, false, theft, 0.05f, true) is var wish and not LootWish.Nothing) return wish;
+    return pick.Update(false, false, theft, 0.05f);
+}
+Check("F apre la finestra con un tocco", Window(false, 0.1f) == LootWish.Window);
+Check("F lento apre comunque la finestra", Window(false, 1) == LootWish.Window);
+Check("se e' un furto F va tenuto", Window(true, 0.1f) == LootWish.Nothing && Window(true, 1) == LootWish.Window);
+Check("F gia' premuto quando compare l'elenco non conta", Window(false, 0.3f, already: true) == LootWish.Nothing);
+
 LootWish Press(bool all, bool theft, float seconds, LootPick? on = null, int scrollAt = -1)
 {
     var pick = on ?? new LootPick();

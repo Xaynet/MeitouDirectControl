@@ -2,7 +2,7 @@
 
 A mod for [MeitouClient](https://github.com/VlcekM/MeitouClient) (Kenshi): move your character with WASD, with the camera locked in third person behind them.
 
-> **Version 0.14.1.** All features have been tested in game. Built against Meitou 0.46.2.
+> **Version 0.15.0.** All features have been tested in game. Built against Meitou 0.46.2.
 
 ## Installation
 
@@ -20,7 +20,7 @@ If something goes wrong, the mod's messages are in `log.txt`, next to the Meitou
 | W A S D | Move the character relative to the camera (these are the camera keys set in the game) |
 | Mouse, wheel | Turn the camera, zoom in or out |
 | E | Interact with what is under the crosshair: a tap does the action shown, holding opens the list of the others |
-| Facing a body or a container | A list of the contents appears: wheel to scroll, E takes the item, R takes everything except worn gear, holding E opens the other actions. If it is theft the list is red: holding E or R steals, tapping E opens the other actions |
+| Facing a body or a container | A list of the contents appears: wheel to scroll, E takes the item, R takes everything except worn gear, F opens the full game window, holding E opens the other actions. If it is theft the list is red: E, R and F have to be held, and tapping E opens the other actions |
 | List open | Wheel or W / S to scroll, E to confirm; Esc, right click or A / D to cancel |
 | Q | Attacks the next target: first whoever is attacking you, then hostiles in sight within 30 metres |
 | Tab (held) | Action wheel: move the mouse towards an entry and release; the mouse wheel changes page. *Orders*: Heal, Block, Hold, Passive, Jobs, Ranged, Taunt, Sneak. *Companions* (only if you have squad mates): Follow, Guard, Wait, Go there, Attack, Medic, Carry, Passive; next to it is a roster of your companions and what they are doing, and Q / E choose who gets the orders. *Menus*: Inventory, Stats, Map, Tech, Squad, Wiki, Rescue, Medic, Prospect, Speed. Releasing in the centre, Esc or right click cancels |

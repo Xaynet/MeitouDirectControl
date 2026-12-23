@@ -360,7 +360,8 @@ sealed class Interaction(Controller control, Settings settings, FightWatch fight
 
         if (control.Loot.Shown)
         {
-            control.Loot.Draw(controls, aim.Name, centre, s, KeyName(host), KeyName(host, control.Loot.AllKey, "R"));
+            control.Loot.Draw(controls, aim.Name, centre, s, KeyName(host), KeyName(host, control.Loot.AllKey, "R"),
+                KeyName(host, control.Loot.WindowKey, "F"));
             return;
         }
         float top = centre.Y + 26 * s;

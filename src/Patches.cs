@@ -153,8 +153,9 @@ static class Patches
     /// <summary>Esc chiude la lista o la ruota invece di aprire il menu di pausa.</summary>
     static bool BeforeUiKey(EngineKey key, ref bool __result)
     {
-        // R ferma il personaggio: davanti a un elenco vuol dire prendere tutto. Il gioco non lo segna come premuto, quindi lo si fa qui.
-        if (key == EngineKey.R && s_control.Host is { } host && s_control.Loot.OwnsR(host))
+        // Davanti a un elenco R (ferma il personaggio) prende tutto e F (centra la visuale) apre la finestra. Il gioco cosi' non li segna
+        // come premuti, quindi lo si fa qui.
+        if (s_control.Host is { } host && s_control.Loot.Owns(host, key))
         {
             host.Session.Input.SetKey(key, true);
             __result = true;
