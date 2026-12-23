@@ -8,5 +8,11 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../src/ControlMath.cs" />
+    <Compile Include="../src/ActionList.cs" />
+    <Compile Include="../src/Condition.cs" />
+    <Compile Include="../src/TargetCycle.cs" />
+    <Compile Include="../src/LiveCamera.cs" />
+    <Compile Include="../src/WheelPick.cs" />
+    <Compile Include="../src/LootPick.cs" />
   </ItemGroup>
 </Project>

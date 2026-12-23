@@ -26,6 +26,53 @@ public static class ControlMath
     /// <summary>Lo yaw con cui chi sta in <paramref name="from"/> guarda <paramref name="to"/>.</summary>
     public static float YawTowards(Vector3 from, Vector3 to) => MathF.Atan2(from.X - to.X, from.Z - to.Z);
 
+    /// <summary>Dove sta <paramref name="to"/> rispetto a dove guarda la visuale: 0 davanti, positivo a destra, pi greco alle spalle.</summary>
+    public static float Bearing(float yaw, Vector3 from, Vector3 to)
+    {
+        var way = new Vector2(to.X - from.X, to.Z - from.Z);
+        return MathF.Atan2(Vector2.Dot(way, Right(yaw)), Vector2.Dot(way, Heading(yaw, 1, 0)));
+    }
+
+    /// <summary>Il lato piu' lungo del rettangolo che contiene i punti.</summary>
+    public static float Extent(IReadOnlyList<Vector2> points)
+    {
+        Vector2 low = points[0], high = points[0];
+        foreach (var p in points) (low, high) = (Vector2.Min(low, p), Vector2.Max(high, p));
+        return MathF.Max(high.X - low.X, high.Y - low.Y);
+    }
+
+    /// <summary>Una distanza del gioco (10 unita' al metro) come si legge: a decine di metri, poi in chilometri.</summary>
+    public static string DistanceText(float units)
+    {
+        float metres = units / 10;
+        return metres < 995 ? $"{MathF.Round(metres / 10) * 10:0} m"
+            : (metres / 1000).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " km";
+    }
+
+    /// <summary>La grandezza di una freccia: 1,3 entro 3 metri, 0,7 oltre 20 (10 unita' al metro).</summary>
+    public static float Nearness(float distance) => 1.3f - 0.6f * Math.Clamp((distance - 30) / 170, 0, 1);
+
+    /// <summary>Le righe alte un pixel che riempiono un triangolo: per ognuna l'altezza e da dove a dove va.</summary>
+    public static IEnumerable<(float Y, float From, float To)> TriangleRows(Vector2 a, Vector2 b, Vector2 c)
+    {
+        float bottom = MathF.Max(a.Y, MathF.Max(b.Y, c.Y));
+        for (float y = MathF.Floor(MathF.Min(a.Y, MathF.Min(b.Y, c.Y))); y < bottom; y++)
+        {
+            float from = float.MaxValue, to = float.MinValue, middle = y + 0.5f;
+            Cross(a, b);
+            Cross(b, c);
+            Cross(c, a);
+            if (to > from) yield return (y, from, to);
+
+            void Cross(Vector2 p, Vector2 q)
+            {
+                if ((p.Y <= middle) == (q.Y <= middle)) return;
+                float x = p.X + (q.X - p.X) * (middle - p.Y) / (q.Y - p.Y);
+                (from, to) = (MathF.Min(from, x), MathF.Max(to, x));
+            }
+        }
+    }
+
     public static float Wrap(float angle) => MathF.IEEERemainder(angle, MathF.Tau);
 
     /// <summary>Avvicina un angolo a un altro per la via piu' breve; <paramref name="rate"/> al secondo.</summary>
@@ -39,4 +86,34 @@ public static class ControlMath
 
     /// <summary>Quanto avanti mettere il punto da raggiungere: abbastanza da non frenare prima dell'ordine successivo.</summary>
     public static float LookAhead(float speed) => Math.Clamp(speed * 0.6f, 18, 60);
+
+    /// <summary>Passo con cui si segue un pavimento, e dislivello massimo in un passo: oltre e' un muro o un vuoto, non una scala.</summary>
+    const float FloorStep = 2, FloorRise = 4.5f;
+
+    /// <summary>
+    /// Il punto a <paramref name="reach"/> da <paramref name="from"/> seguendo il pavimento passo passo, su e giu' per le scale. Si ferma
+    /// prima di un muro o di un vuoto. <paramref name="surface"/> da' l'altezza del pavimento vicino a un punto, o null dove non ce n'e'.
+    /// Null quando non c'e' un pavimento da seguire.
+    /// </summary>
+    public static Vector3? FollowFloor(Vector3 from, Vector2 heading, float reach, Func<Vector3, float?> surface)
+    {
+        const int bridged = 4;   // una soglia senza pavimento proprio si attraversa in piano
+        Vector3 at = from;
+        Vector3? solid = null;
+        int gap = 0;
+        for (float gone = FloorStep; gone <= reach + 0.01f; gone += FloorStep)
+        {
+            var next = new Vector3(from.X + heading.X * gone, at.Y, from.Z + heading.Y * gone);
+            if (surface(next) is { } y)
+            {
+                if (MathF.Abs(y - at.Y) > FloorRise) break;
+                next.Y = y;
+                solid = next;
+                gap = 0;
+            }
+            else if (++gap > bridged) break;
+            at = next;
+        }
+        return solid;
+    }
 }

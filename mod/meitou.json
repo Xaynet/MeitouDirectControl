@@ -1,6 +1,6 @@
 {
   "id": "meitou-direct-control",
-  "version": "0.1.1",
+  "version": "0.10.0",
   "apiVersion": 10,
   "assemblies": ["MeitouDirectControl.dll"],
   "entry": "MeitouDirectControl.DirectControlMod"

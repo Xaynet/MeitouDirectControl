@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <Version>0.1.1</Version>
+    <Version>0.10.0</Version>
     <!-- Niente percorsi del PC di chi compila dentro la DLL. -->
     <DebugType>none</DebugType>
     <PathMap>$(MSBuildProjectDirectory)=/src</PathMap>

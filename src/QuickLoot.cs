@@ -1,0 +1,184 @@
+using System.Diagnostics;
+using System.Numerics;
+using Meitou.Data.Ui;
+using Meitou.Game;
+using Meitou.Game.Host;
+using Meitou.Game.Host.Input;
+using Meitou.Modding;
+using Meitou.Simulation;
+using Meitou.Simulation.Carrying;
+using Meitou.Simulation.Items;
+using Meitou.Simulation.Production;
+
+namespace MeitouDirectControl;
+
+/// <summary>
+/// Il loot rapido: cosa c'e' nel corpo o nella cassa sotto il mirino, e come prenderlo senza aprire finestre. Si prende con i comandi del gioco,
+/// che decide da se' spazio, peso, furto e testimoni.
+/// </summary>
+sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
+{
+    /// <summary>Quanto si aspetta che il personaggio arrivi al corpo, e che il gioco risponda a una presa.</summary>
+    const double WalkSeconds = 5, AnswerSeconds = 1;
+
+    /// <summary>Un corpo aperto nel mondo per noi: la sua finestra non si deve vedere.</summary>
+    sealed class Opened(CharacterId body, List<InventoryItemToken> wanted)
+    {
+        public readonly CharacterId Body = body;
+        public readonly List<InventoryItemToken> Wanted = wanted;
+        public readonly long Since = Stopwatch.GetTimestamp();
+        public bool Open, Closing;
+    }
+
+    LootPick _pick = new();
+    object? _holder;
+    LootContents? _shown;
+    Opened? _opened;
+    (long Tick, long At)? _taken;
+
+    public ModKeyAction? AllKey { get; set; }
+
+    /// <summary>L'elenco e' in vista, con almeno un oggetto.</summary>
+    public bool Shown => _shown is { Items.Count: > 0 };
+
+    /// <summary>R prende tutto, finche' il giocatore non sceglie un altro tasto.</summary>
+    public bool OwnsR(GameHost host) => Shown && Interaction.Rebound(host, AllKey) is null;
+
+    public bool Pressing => Shown && _pick.Pressing;
+
+    /// <summary>La rotella serve all'elenco: con un oggetto solo resta allo zoom.</summary>
+    public bool TakesWheel => _shown is { Items.Count: > 1 };
+
+    public bool Theft => _shown?.Theft == true;
+
+    /// <summary>Si e' gia' guardato dentro e non c'e' niente.</summary>
+    public bool Empty => _shown is { Items.Count: 0 };
+
+    public void Wheel(float steps) => _pick.Wheel(steps, _shown?.Items.Count ?? 0);
+
+    /// <summary>La finestra del loot che il gioco aprirebbe adesso e' nostra: resta nascosta.</summary>
+    public bool HidesWindow(CharacterId open) => _opened is { } opened && (open.IsNone || open == opened.Body);
+
+    /// <summary>Una volta a fotogramma. <paramref name="holder"/> e' il corpo o la cassa sotto il mirino, o null.</summary>
+    public LootWish Step(ModFrame frame, GameHost host, object? holder, bool one, float dt)
+    {
+        var player = host.Player;
+        var self = Controller.Character(player.Session.CurrentSnapshot, control.Who);
+        // Nello scontro l'elenco coprirebbe la vista e ruberebbe la rotella; in pausa il mondo non risponde.
+        if (!settings.QuickLoot || !control.LookLocked || control.Wheel.Open || frame.Paused || self is not { Conscious: true, InCombat: false }) holder = null;
+
+        if (!Equals(holder, _holder)) (_holder, _pick, _taken) = (holder, new LootPick(), null);
+        watch.Follow(control.Who, holder);
+        _shown = watch.Of(holder);
+        if (_shown is not { Items.Count: > 0 } shown) return LootWish.Nothing;
+
+        _pick.Fit(shown.Items.Count);
+        var wish = _pick.Update(one, Interaction.KeyHeld(host, AllKey, Meitou.Game.Host.Input.Key.R), shown.Theft, dt);
+        if (wish is not (LootWish.Take or LootWish.TakeAll)) return wish;
+
+        // Finche' l'elenco non e' quello di dopo l'ultima presa, gli stessi posti possono essere di altri oggetti.
+        if (_taken is { } taken && shown.Tick <= taken.Tick && Stopwatch.GetElapsedTime(taken.At).TotalSeconds < AnswerSeconds) return LootWish.Nothing;
+        var tokens = wish == LootWish.Take ? [shown.Items[_pick.Selected].Token] : shown.Items.Where(i => !i.Worn).Select(i => i.Token).ToList();
+        if (tokens.Count == 0) frame.Notify("Only worn gear is left: take it one by one");
+        else Take(player, self!.Id, shown.Holder, tokens);
+        return wish;
+    }
+
+    void Take(PlayerInterface player, CharacterId self, object holder, List<InventoryItemToken> tokens)
+    {
+        long tick = player.Session.CommandTick;
+        if (holder is string container)
+        {
+            _taken = (tick, Stopwatch.GetTimestamp());
+            // Dall'ultimo: togliere un oggetto sposta quelli che lo seguono.
+            foreach (var token in tokens.OrderByDescending(t => t.Index)) player.Say(new TakeFromMachine(self, container, -1, token.Index) { Tick = tick });
+        }
+        else if (holder is CharacterId body)
+        {
+            if (_opened is { Open: true, Closing: false } opened && opened.Body == body)
+            {
+                Take(player, tokens);
+                return;
+            }
+            control.YieldToOrder();
+            _opened = new Opened(body, tokens);
+            player.Say(new OpenLootOrder([self], body) { Tick = tick });
+        }
+    }
+
+    void Take(PlayerInterface player, List<InventoryItemToken> tokens)
+    {
+        long tick = player.Session.CommandTick;
+        _taken = (tick, Stopwatch.GetTimestamp());
+        foreach (var token in tokens) player.Say(new TakeLootItem(token) { Tick = tick });
+    }
+
+    /// <summary>Il corpo aperto: appena il personaggio ci arriva prende cio' che si e' chiesto, e si richiude quando si guarda altrove.</summary>
+    public void Tend(PlayerInterface player)
+    {
+        if (_opened is not { } opened) return;
+
+        bool open = player.Session.CurrentSnapshot.OpenLoot == opened.Body;
+        if (opened.Open && !open || !opened.Open && !open && Stopwatch.GetElapsedTime(opened.Since).TotalSeconds > WalkSeconds)
+        {
+            _opened = null;
+            return;
+        }
+        if (!open) return;
+
+        opened.Open = true;
+        if (opened.Wanted.Count > 0)
+        {
+            Take(player, [.. opened.Wanted]);
+            opened.Wanted.Clear();
+        }
+        else if (!Equals(_holder, opened.Body)) Close(player);
+    }
+
+    /// <summary>Richiude il corpo; la finestra resta nascosta finche' il mondo non l'ha fatto davvero.</summary>
+    public void Close(PlayerInterface player)
+    {
+        if (_opened is not { Open: true, Closing: false } opened) return;
+        opened.Closing = true;
+        player.Say(new CloseContainer { Tick = player.Session.CommandTick });
+    }
+
+    /// <summary>L'elenco accanto al mirino, con lo stesso aspetto della lista delle azioni.</summary>
+    public void Draw(List<UiControl> controls, string title, Vector2 centre, float s, string key, string allKey)
+    {
+        if (_shown is not { Items.Count: > 0 } shown) return;
+        const int most = 7;
+        int total = shown.Items.Count, count = Math.Min(most, total), first = Math.Clamp(_pick.Selected - most / 2, 0, total - count);
+        float width = 330 * s, row = 26 * s, pad = 10 * s, x = centre.X + 40 * s, inner = width - pad * 2, middle = x + width / 2;
+        float height = row * (count + 1) + 46 * s + pad * 2, y = centre.Y - height / 2;
+        var main = shown.Theft ? Interaction.Red : new Vector4(0.95f, 0.93f, 0.85f, 0.95f);
+
+        Interaction.Plate(controls, "loot", x, y, width, height, Interaction.s_plate);
+        y += pad;
+        Interaction.Text(controls, "loot-title", title, middle, y, s * 1.1f, main, inner - 60 * s, "Left");
+        if (total > count) Interaction.Text(controls, "loot-count", $"{_pick.Selected + 1} / {total}", middle, y + 2 * s, s * 0.8f, main with { W = 0.55f }, inner, "Right");
+        y += row;
+        for (int i = 0; i < count; i++, y += row)
+        {
+            var item = shown.Items[first + i];
+            bool chosen = first + i == _pick.Selected;
+            if (chosen)
+            {
+                Interaction.Plate(controls, "loot-chosen", x + pad / 2, y, width - pad, row - 2, Interaction.s_chosen);
+                if (_pick.Progress > 0)
+                    Interaction.Plate(controls, "loot-hold", x + pad / 2, y, (width - pad) * _pick.Progress, row - 2, Interaction.Red with { W = 0.55f });
+            }
+            var ink = main with { W = chosen ? 1 : 0.65f };
+            string name = item.Quantity > 1 ? $"{item.Name}  x{item.Quantity}" : item.Name;
+            string note = item.Chance is { } chance ? $"{chance * 100:0}%" : item.Worn ? "worn" : "";
+            Interaction.Text(controls, $"loot-{i}", name, middle - 22 * s, y + 2 * s, s * 0.95f, ink, inner - 54 * s, "Left");
+            if (note.Length > 0) Interaction.Text(controls, $"loot-note-{i}", note, middle, y + 3 * s, s * 0.8f, ink, inner - pad, "Right");
+        }
+        var faint = main with { W = 0.7f };
+        y += 3 * s;
+        Interaction.Text(controls, "loot-help", shown.Theft ? $"Hold [{key}] Steal    Hold [{allKey}] Steal all" : $"[{key}] Take    [{allKey}] Take all",
+            middle, y, s * 0.85f, faint, inner);
+        Interaction.Text(controls, "loot-more", (total > 1 ? "Wheel: scroll    " : "") + (shown.Theft ? $"Tap [{key}]: more" : $"Hold [{key}]: more"),
+            middle, y + 21 * s, s * 0.75f, faint with { W = 0.5f }, inner);
+    }
+}

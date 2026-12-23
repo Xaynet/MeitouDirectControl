@@ -1,0 +1,272 @@
+using System.Globalization;
+using System.Numerics;
+using Meitou.Data.Ui;
+using Meitou.Game;
+using Meitou.Game.Host.Input;
+using Meitou.Game.Rendering.Ui;
+using Meitou.Game.Ui;
+using Meitou.Modding;
+using Meitou.Game.Ui.Hud;
+using Meitou.Simulation;
+using Meitou.Simulation.Carrying;
+using Meitou.Simulation.FirstAid;
+using Meitou.Simulation.Movement;
+using Meitou.Simulation.Player;
+
+namespace MeitouDirectControl;
+
+/// <summary>
+/// La ruota delle azioni rapide: si tiene il tasto, si muove il mouse verso una voce e si lascia. Da' gli stessi ordini dei pulsanti del gioco,
+/// che con l'interfaccia pulita non si vedono.
+/// </summary>
+sealed class QuickWheel(Controller control, Settings settings)
+{
+    delegate void Act(QuickWheel wheel, ModFrame frame, PlayerInterface player, CharacterSnapshot self);
+
+    /// <summary>Una voce: con <paramref name="Order"/> accende o spegne quell'ordine, altrimenti fa <paramref name="Do"/>.</summary>
+    sealed record Entry(string Name, string Hint, CharacterOrders Order = CharacterOrders.None, Act? Do = null);
+
+    sealed record Page(string Name, Entry[] Entries);
+
+    static readonly Entry s_heal = new("Heal", "Bandage or repair: needs a kit, and standing still", Do: (wheel, frame, player, self) => wheel.Treat(frame, player, self));
+
+    static readonly Entry s_speed = new("Speed", "Walk, jog, run or keep pace with the group", Do: (_, frame, player, self) =>
+    {
+        player.Say(new RunSpeedCommand([self.Id], 1) { Tick = player.Session.CommandTick });
+        frame.Notify($"Speed: {Speed((self.RunSpeed + 1) % SpeedMode.Count)}");
+    });
+
+    /// <summary>Le stesse voci del pannello del gioco, con gli stessi nomi; l'ordine e' quello delle icone in art/wheel.py.</summary>
+    static readonly Page[] s_pages =
+    [
+        new("Orders",
+        [
+            s_heal,
+            new("Block", "Defends only: +20 melee defence, no attacks", CharacterOrders.Block),
+            new("Hold", "Holds position, doesn't chase enemies", CharacterOrders.Hold),
+            new("Passive", "Never attacks first, only defends", CharacterOrders.Passive),
+            new("Jobs", "Does the assigned jobs when idle", CharacterOrders.Jobs),
+            new("Ranged", "Uses the crossbow, if there is one", CharacterOrders.Ranged),
+            new("Taunt", "Draws enemies to this character", CharacterOrders.Taunt),
+            new("Sneak", "Slower, harder to see and hear", CharacterOrders.Sneak),
+        ]),
+        new("Menus",
+        [
+            new("Inventory", "Opens the inventory", Do: (_, _, player, _) => player.ExecuteUiAction("inventory", "")),
+            new("Stats", "Opens the character's stats", Do: (_, _, player, _) => player.ExecuteUiAction("stats", "")),
+            new("Map", "Opens the world map", Do: (_, _, player, _) => Overview(player, 0)),
+            new("Tech", "Opens the research window", Do: (_, _, player, _) => Overview(player, 2)),
+            new("Squad", "Opens the squad window", Do: (_, _, player, _) => Overview(player, 4)),
+            new("Wiki", "Opens the Kenshi wiki in your web browser", Do: (_, _, _, _) => CommandDock.OpenWiki()),
+            new("Rescue", "Picks up the nearest downed ally", Do: (wheel, frame, player, self) =>
+                wheel.Send(frame, player, "Rescue: looking for a downed ally", new RescueJobCommand([self.Id], false) { Tick = player.Session.CommandTick })),
+            new("Medic", "Treats the nearest wounded ally", Do: (wheel, frame, player, self) =>
+                wheel.Send(frame, player, "Medic: looking for a wounded ally", new MedicJobCommand([self.Id], false) { Tick = player.Session.CommandTick })),
+            new("Prospect", "Shows the resources of this place", Do: (_, _, player, _) => player.ExecuteUiAction("prospect", "")),
+            s_speed,
+        ]),
+    ];
+
+    static void Overview(PlayerInterface player, int tab)
+    {
+        CommandDock.ToggleOverviewTab(player, tab);
+        player.UpdateMenuPause();
+    }
+
+    /// <summary>Un ordine che fa muovere il personaggio: i tasti di movimento gia' premuti non lo annullano.</summary>
+    void Send(ModFrame frame, PlayerInterface player, string notice, OrderCommand order)
+    {
+        control.YieldToOrder();
+        player.Say(order);
+        frame.Notify(notice);
+    }
+
+    static string Speed(int mode) => mode switch { SpeedMode.Walk => "walk", SpeedMode.Run => "jog", SpeedMode.Free => "run", _ => "group" };
+
+    static readonly Vector4 s_ink = new(0.95f, 0.93f, 0.85f, 1), s_on = new(0.98f, 0.78f, 0.35f, 1);
+
+    WheelPick? _pick;
+    CharacterId? _patient;
+    bool _down;
+    int _page;
+    float _scroll;
+
+    /// <summary>L'azione da tasti del mod; senza un tasto scelto dal giocatore vale F.</summary>
+    public ModKeyAction? Key { get; set; }
+
+    public bool Open => _pick is not null;
+
+    public void Step(ModFrame frame)
+    {
+        if (control.Host is not { } host) return;
+        bool down = !(frame.ModalOpen || frame.TextInputFocused || frame.DialogueOpen)
+            && Interaction.KeyHeld(host, Key, Meitou.Game.Host.Input.Key.F);
+        bool fell = down && !_down;
+        _down = down;
+
+        if (_pick is { } pick)
+        {
+            if (control.LookLocked && down) return;
+            _pick = null;
+            if (control.LookLocked && pick.Chosen is { } chosen) Give(frame, host.Player, s_pages[_page].Entries[chosen]);
+        }
+        else if (fell && control.LookLocked && !control.Interaction.Busy)
+        {
+            Show(0);
+            _patient = Patient(host.Player, frame.Snapshot);
+        }
+    }
+
+    /// <summary>Il mouse, finche' la ruota e' aperta.</summary>
+    public void Move(Vector2 mouse) => _pick?.Move(mouse);
+
+    /// <summary>La rotella, finche' la ruota e' aperta: uno scatto cambia pagina. Gli scatti parziali si sommano.</summary>
+    public void Scroll(float steps)
+    {
+        _scroll += steps;
+        if (MathF.Abs(_scroll) < 1) return;
+        Show((_page + 1) % s_pages.Length);
+    }
+
+    /// <summary>Mostra una pagina, sempre col puntatore al centro.</summary>
+    void Show(int page)
+    {
+        (_page, _scroll) = (page, 0);
+        _pick = new WheelPick(s_pages[page].Entries.Length);
+    }
+
+    /// <summary>Chiude senza fare niente; falso se non era aperta.</summary>
+    public bool Close()
+    {
+        bool open = Open;
+        _pick = null;
+        return open;
+    }
+
+    /// <summary>Il ferito sotto il mirino, se non e' un nemico ed e' a portata; altrimenti ci si cura da soli.</summary>
+    CharacterId? Patient(PlayerInterface player, WorldSnapshot snapshot)
+    {
+        if (Controller.Character(snapshot, control.Who) is not { } self || player.Picking.PickWhereAt(player.Mouse, _ => true) is not { } hit) return null;
+        return Controller.Character(snapshot, hit.Id) is { HostileToPlayer: false, Body: { Dead: false } body } other
+            && (body.NeedsAid || body.NeedsSplint) && Vector3.Distance(other.Position, self.Position) <= settings.Reach ? other.Id : null;
+    }
+
+    void Give(ModFrame frame, PlayerInterface player, Entry entry)
+    {
+        if (Controller.Character(frame.Snapshot, control.Who) is not { Conscious: true } self) return;
+        if (entry.Do is { } act)
+        {
+            act(this, frame, player, self);
+            return;
+        }
+        bool on = (self.Orders & entry.Order) == 0;
+        player.Say(new OrdersCommand([self.Id], entry.Order, on) { Tick = player.Session.CommandTick });
+        frame.Notify($"{entry.Name}: {(on ? "on" : "off")}");
+    }
+
+    void Treat(ModFrame frame, PlayerInterface player, CharacterSnapshot self)
+    {
+        var patient = Controller.Character(frame.Snapshot, _patient) ?? self;
+        string whom = patient.Id == self.Id ? "you" : patient.Name;
+        if (patient.Body is not { Dead: false } body) return;
+
+        // Kenshi ha due cure: bende (o riparazioni, le sceglie il gioco) e stecche, che servono solo a chi ha il kit.
+        bool splint = body.NeedsSplint && self.HasSplintKit;
+        if (!body.NeedsAid && !splint)
+        {
+            frame.Notify(body.NeedsSplint ? "A splint kit is needed" : patient.Id == self.Id ? "You have no wounds to treat" : $"{whom} has no wounds to treat");
+            return;
+        }
+        if (self.InCombat)
+        {
+            frame.Notify("You can't heal while fighting", error: true);
+            return;
+        }
+        // Del kit il gioco dice qualcosa solo per i personaggi selezionati.
+        if (!splint && !self.HasMedkit && player.SelectedIds().Contains(self.Id))
+        {
+            frame.Notify(body.NeedsRobotAid ? "You have no repair kit" : "You have no first aid kit", error: true);
+            return;
+        }
+        control.YieldToOrder();
+        long tick = player.Session.CommandTick;
+        if (body.NeedsAid) player.Say(new TreatOrder([self.Id], patient.Id) { Tick = tick, Robot = body.NeedsRobotAid });
+        if (splint) player.Say(new SplintOrder([self.Id], patient.Id) { Tick = tick, Queued = body.NeedsAid });
+        frame.Notify(patient.Id == self.Id ? "Healing: stand still" : $"Healing {whom}: stand still");
+    }
+
+    #region Disegno
+
+    /// <summary>Le misure di wheel.png, come le scrive art/wheel.py: una riga di celle grandi per pagina, poi una di icone.</summary>
+    const float Cell = 640, Icon = 128, SheetWidth = Cell * 4, SheetHeight = Cell * 2 + Icon;
+
+    /// <summary>Le celle grandi: l'anello, e le tre parti disegnate in alto che si girano verso la voce.</summary>
+    enum Part { Ring, Wedge, Arc, Tip }
+
+    /// <summary>Il file con le immagini, nella cartella del mod.</summary>
+    public string Sheet { get; set; } = "";
+
+    public void Draw(List<UiControl> controls, PlayerInterface player)
+    {
+        if (_pick is not { } pick || Controller.Character(player.Session.CurrentSnapshot, control.Who) is not { } self) return;
+
+        float s = MathF.Max(1, player.UiScale), size = MathF.Round(330 * s);
+        var centre = new Vector2(MathF.Round(player.Width / 2f), MathF.Round(player.Height / 2f));
+        int? chosen = pick.Chosen;
+        var entries = s_pages[_page].Entries;
+        int firstIcon = s_pages.Take(_page).Sum(p => p.Entries.Length);
+
+        Turned("ring", Part.Ring, 0, Vector4.One);
+        if (chosen is { } to) Turned("wedge", Part.Wedge, Angle(to), new(0.62f, 0.5f, 0.28f, 0.75f));
+        for (int i = 0; i < entries.Length; i++)
+        {
+            bool on = On(self, entries[i]);
+            var ink = on ? s_on : s_ink;
+            if (on) Turned($"arc-{i}", Part.Arc, Angle(i), s_on);
+            var at = centre + pick.Way(i) * 113 * s;
+            float icon = MathF.Round(34 * s);
+            Image(controls, $"icon-{i}", new(MathF.Round(at.X - icon / 2), MathF.Round(at.Y - 7 * s - icon / 2), icon, icon),
+                new((firstIcon + i) * Icon, Cell * 2, Icon, Icon), 0, ink);
+            Interaction.Text(controls, $"wheel-name-{i}", entries[i].Name, at.X, at.Y + 10 * s, s * 0.7f, ink, 90 * s);
+        }
+        if (chosen is not null) Turned("tip", Part.Tip, MathF.Atan2(pick.At.X, -pick.At.Y), s_on);
+
+        if (chosen is not { } picked)
+        {
+            Interaction.Text(controls, "wheel-picked", s_pages[_page].Name, centre.X, centre.Y - 20 * s, s * 1.05f, s_ink, 130 * s);
+            Interaction.Text(controls, "wheel-state", $"{_page + 1} / {s_pages.Length}", centre.X, centre.Y + 2 * s, s * 0.8f, s_ink with { W = 0.65f }, 126 * s);
+            Interaction.Text(controls, "wheel-hint", $"Move the mouse, then release    Wheel: {s_pages[(_page + 1) % s_pages.Length].Name}", centre.X, centre.Y + size / 2 + 6 * s, s * 0.85f, s_ink with { W = 0.8f }, 600 * s);
+            return;
+        }
+        var entry = entries[picked];
+        bool lit = On(self, entry);
+        string state = entry.Order != CharacterOrders.None ? lit ? "on" : "off"
+            : entry == s_heal ? Controller.Character(player.Session.CurrentSnapshot, _patient)?.Name ?? self.Name
+            : entry == s_speed ? Speed(self.RunSpeed) : "";
+        Interaction.Text(controls, "wheel-picked", entry.Name, centre.X, centre.Y - 20 * s, s * 1.05f, s_ink, 130 * s);
+        Interaction.Text(controls, "wheel-state", state, centre.X, centre.Y + 2 * s, s * 0.8f, lit ? s_on : s_ink with { W = 0.65f }, 126 * s);
+        Interaction.Text(controls, "wheel-hint", entry.Hint, centre.X, centre.Y + size / 2 + 6 * s, s * 0.85f, s_ink, 600 * s);
+
+        float Angle(int index) => index * MathF.Tau / entries.Length;
+        void Turned(string name, Part part, float angle, Vector4 colour) =>
+            Image(controls, name, new(centre.X - size / 2, centre.Y - size / 2, size, size), new((int)part * Cell, _page * Cell, Cell, Cell), angle, colour);
+    }
+
+    static bool On(CharacterSnapshot self, Entry entry) => entry.Order != CharacterOrders.None && (self.Orders & entry.Order) != 0;
+
+    /// <summary>Un pezzo di wheel.png, colorato e girato in senso orario; il gioco non disegna niente finche' il file non e' caricato.</summary>
+    void Image(List<UiControl> controls, string name, UiRect at, UiRect from, float angle, Vector4 colour)
+    {
+        static string Number(float value) => value.ToString("0.#####", CultureInfo.InvariantCulture);
+        controls.Add(new($"directcontrol-wheel-{name}", "ImageBox", at, "", "", "", true, new Dictionary<string, string>
+        {
+            ["ImageTexture"] = UiPainter.IconTexture(Sheet),
+            ["ImageUv"] = $"{Number(from.X / SheetWidth)} {Number(from.Y / SheetHeight)} {Number(from.Width / SheetWidth)} {Number(from.Height / SheetHeight)}",
+            ["ImageAngle"] = Number(angle),
+            ["Colour"] = $"{Number(colour.X)} {Number(colour.Y)} {Number(colour.Z)}",
+            ["Alpha"] = Number(colour.W),
+        }, Vector4.Zero, Pickable: false));
+    }
+
+    #endregion
+}

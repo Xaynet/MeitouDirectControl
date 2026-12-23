@@ -5,27 +5,84 @@ namespace MeitouDirectControl;
 /// <summary>Le opzioni mostrate nella pagina Mods delle impostazioni.</summary>
 public sealed class Settings
 {
-    [Setting("Sensibilita' mouse", Min = 0.1, Max = 3, Step = 0.05, SubGroup = "Visuale")]
+    [Setting("Mouse sensitivity", Min = 0.1, Max = 3, Step = 0.05, SubGroup = "Camera")]
     public float Sensitivity { get; set; } = 1f;
 
-    [Setting("Inverti asse Y", SubGroup = "Visuale")]
+    [Setting("Invert Y axis", SubGroup = "Camera")]
     public bool InvertY { get; set; }
 
-    [Setting("Campo visivo", Hint = "Gradi in verticale; il gioco usa 45.", Min = 35, Max = 90, Step = 1, SubGroup = "Visuale")]
+    [Setting("Field of view", Hint = "Vertical degrees; the game uses 45.", Min = 35, Max = 90, Step = 1, SubGroup = "Camera")]
     public int FieldOfView { get; set; } = 55;
 
-    [Setting("Altezza della visuale", Hint = "In proporzione alla statura del personaggio.", Min = 0.4, Max = 1.4, Step = 0.05, SubGroup = "Visuale")]
+    [Setting("Camera height", Hint = "Relative to the character's height.", Min = 0.4, Max = 1.4, Step = 0.05, SubGroup = "Camera")]
     public float Height { get; set; } = 0.8f;
 
-    [Setting("Distanza dalla spalla", Min = 0, Max = 12, Step = 0.5, SubGroup = "Visuale")]
+    [Setting("Shoulder offset", Min = 0, Max = 12, Step = 0.5, SubGroup = "Camera")]
     public float Shoulder { get; set; } = 5f;
 
-    [Setting("Evita muri e terreno", Hint = "Avvicina la visuale quando qualcosa la copre.", SubGroup = "Visuale")]
+    [Setting("Avoid walls and terrain", Hint = "Moves the camera closer when something blocks it.", SubGroup = "Camera")]
     public bool Collision { get; set; } = true;
 
-    [Setting("Segui il piano", Hint = "Negli edifici mostra il piano su cui si trova il personaggio.", SubGroup = "Visuale")]
+    [Setting("Follow the floor", Hint = "Inside buildings, shows the floor the character is on.", SubGroup = "Camera")]
     public bool FollowFloor { get; set; } = true;
 
-    [Setting("Fermati al rilascio", Hint = "Ferma il personaggio appena lasci i tasti.", SubGroup = "Movimento")]
+    [Setting("Pull back in combat", Hint = "The camera moves back and up, to show who surrounds you.", SubGroup = "Live camera")]
+    public bool CombatCamera { get; set; } = true;
+
+    [Setting("Lower while sneaking", SubGroup = "Live camera")]
+    public bool SneakCamera { get; set; } = true;
+
+    [Setting("Move closer indoors", SubGroup = "Live camera")]
+    public bool IndoorCamera { get; set; } = true;
+
+    [Setting("Widen the view while running", SubGroup = "Live camera")]
+    public bool RunCamera { get; set; } = true;
+
+    [Setting("Hit shake", Hint = "Percentage; 0 turns it off.", Min = 0, Max = 200, Step = 10, SubGroup = "Live camera")]
+    public int HitShake { get; set; } = 100;
+
+    [Setting("Clean interface", Hint = "Hides the game's panels in direct control. Hold Alt to show them; Shift+G changes this option.", SubGroup = "Interface")]
+    public bool CleanUi { get; set; } = true;
+
+    [Setting("Compass", Hint = "At the top: directions, known places and your map markers.", SubGroup = "Interface")]
+    public bool Compass { get; set; } = true;
+
+    [Setting("Crosshair", Hint = "A crosshair at the centre of the screen instead of the cursor.", SubGroup = "Interaction")]
+    public bool Crosshair { get; set; } = true;
+
+    [Setting("Interaction labels", Hint = "Name and action of what is under the crosshair.", SubGroup = "Interaction")]
+    public bool Prompts { get; set; } = true;
+
+    [Setting("Quick loot", Hint = "Shows what a body or container holds next to the crosshair, and takes it without opening a window.", SubGroup = "Interaction")]
+    public bool QuickLoot { get; set; } = true;
+
+    [Setting("Attacked target", Hint = "Name, arrow and red outline of who you are attacking.", SubGroup = "Interaction")]
+    public bool ShowTarget { get; set; } = true;
+
+    [Setting("Target condition", Hint = "How close the enemy is to going down. When off, the wound figure stays.", SubGroup = "Health")]
+    public bool FoeHold { get; set; } = true;
+
+    [Setting("Your condition", Hint = "A thin bar at the bottom centre, only when you are hurt or fighting.", SubGroup = "Health")]
+    public bool OwnHealth { get; set; } = true;
+
+    [Setting("Your wound figure", Hint = "Also the wound figure next to the bar; the game's medical panel shows the same.", SubGroup = "Health")]
+    public bool OwnBody { get; set; }
+
+    [Setting("Your bar's height", Hint = "Percentage from the top.", Min = 5, Max = 95, Step = 1, SubGroup = "Health")]
+    public int OwnBarHeight { get; set; } = 84;
+
+    [Setting("Height with the clean interface", Hint = "Where your bar sits when the game's panels are hidden.", Min = 5, Max = 95, Step = 1, SubGroup = "Health")]
+    public int CleanBarHeight { get; set; } = 93;
+
+    [Setting("Size", Hint = "Size of bars, labels and figures, as a percentage.", Min = 60, Max = 160, Step = 10, SubGroup = "Health")]
+    public int HealthSize { get; set; } = 100;
+
+    [Setting("Who attacks you", Hint = "Red arrows around the crosshair towards attackers off the screen.", SubGroup = "Interaction")]
+    public bool ShowThreats { get; set; } = true;
+
+    [Setting("Interaction distance", Hint = "How far the Interact key reaches; the character walks up by itself.", Min = 20, Max = 300, Step = 10, SubGroup = "Interaction")]
+    public int Reach { get; set; } = 100;
+
+    [Setting("Stop on release", Hint = "Stops the character as soon as you release the keys.", SubGroup = "Movement")]
     public bool StopOnRelease { get; set; } = true;
 }

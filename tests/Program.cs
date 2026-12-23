@@ -36,5 +36,154 @@ Check("stessa svolta a 10 e 20 fps", Near(once, twice));
 Check("lo zoom resta nei limiti", ControlMath.Zoom(38, 100) == ControlMath.MinDistance && ControlMath.Zoom(38, -100) == ControlMath.MaxDistance);
 Check("il punto davanti resta nei limiti", ControlMath.LookAhead(0) == 18 && ControlMath.LookAhead(1000) == 60);
 
+// Una casa: piano terra a 0, rampa da x=10 a x=30 che sale di 20, primo piano a 20 da x=30 a x=50, poi il muro; sotto la rampa si cammina.
+float? House(Vector3 p)
+{
+    if (p.X > 50) return p.Y + 9;                                   // la cima del muro
+    float ramp = p.X < 10 ? 0 : MathF.Min(p.X - 10, 20);
+    bool onStairs = MathF.Abs(p.Z) < 5;
+    if (onStairs && ramp <= p.Y + 10) return ramp;                  // come il gioco: la superficie piu' alta entro 10 sopra i piedi
+    return p.X > 30 && p.Y > 10 ? 20 : 0;
+}
+Vector3 Walk(Vector3 from, float x, float z, float reach) => ControlMath.FollowFloor(from, new Vector2(x, z), reach, House) ?? new(float.NaN);
+bool At(Vector3 a, float x, float y) => Near(a.X, x) && Near(a.Y, y);
+Check("salendo il punto sta sulla rampa", At(Walk(new(0, 0, 0), 1, 0, 20), 20, 10));
+Check("in cima si passa al primo piano", At(Walk(new(20, 10, 0), 1, 0, 20), 40, 20));
+Check("si scende dalla stessa rampa", At(Walk(new(40, 20, 0), -1, 0, 30), 10, 0));
+Check("ci si ferma davanti al muro", At(Walk(new(40, 20, 0), 1, 0, 30), 50, 20));
+Check("non si cade dal lato della rampa", Walk(new(25, 15, 0), 0, 1, 20) is var edge && Near(edge.Y, 15) && edge.Z < 5);
+Check("di fianco alla rampa si resta a terra", At(Walk(new(0, 0, 8), 1, 0, 30), 30, 0));
+Check("senza pavimento non si inventa un punto", ControlMath.FollowFloor(Vector3.Zero, Vector2.UnitX, 20, _ => null) is null);
+Check("una soglia si attraversa", ControlMath.FollowFloor(Vector3.Zero, Vector2.UnitX, 20, p => p.X is > 7 and < 13 ? null : 0) is { X: 20 });
+
+ActionList List(params string[] rows) => new("prova", [.. rows.Select(r => new ActionRow(r, "", r.StartsWith('!'), () => { }))]);
+var menu = List("!attacca", "segui", "parla");
+Check("un'azione ostile non e' mai gia' scelta", menu.Selected == 1);
+Check("la pressione che apre non conferma", menu.Update(true, 1) is null && menu.Update(true, 1) is null);
+Check("rilasciare non conferma", menu.Update(false, 0.1f) is null);
+Check("una voce normale parte subito", menu.Update(true, 0.02f)?.Caption == "segui");
+menu = List("!attacca", "segui");
+menu.Update(false, 0);
+menu.Step(-1);
+Check("un tocco non conferma un'azione ostile", menu.Update(true, 0.02f) is null && menu.Update(true, 0.2f) is null && menu.Update(false, 0.4f) is null);
+Check("lasciare azzera la conferma", menu.Update(true, 0.02f) is null && menu.Update(true, 0.3f) is null);
+Check("tenuto fino in fondo conferma", menu.Update(true, 0.3f)?.Caption == "!attacca");
+menu = List("segui", "!attacca");
+menu.Update(false, 0);
+menu.Update(true, 0);
+menu.Step(1);
+Check("scorrere col tasto gia' premuto non conferma", menu.Update(true, 5) is null);
+menu = List("a", "b", "c");
+menu.Wheel(-0.5f);
+menu.Wheel(-0.5f);
+Check("due mezzi scatti di rotella scendono di uno", menu.Selected == 1);
+menu.Wheel(-9);
+Check("la rotella si ferma in fondo", menu.Selected == 2);
+
+Condition Body(float head, float arm, float blood, float faint = -40) => new(
+    [new(BodySlot.Head, "Head", Math.Clamp(head / 100, 0, 1), head < 0, Condition.Share(head, faint, 100)),
+     new(BodySlot.LeftArm, "Arm", Math.Clamp(arm / 100, 0, 1), arm < 0, null)],
+    Condition.Share(blood, 0, 100), "Blood", false, false, null, false);
+Check("sano: tenuta piena e nessuna causa", Body(100, 100, 100).Hold is (1, "") && !Body(100, 100, 100).Notable);
+Check("un braccio distrutto non toglie tenuta", Body(100, -50, 100).Hold is (1, "") && Body(100, -50, 100).Notable);
+Check("alla soglia di svenimento la tenuta e' zero", Body(-40, 100, 100).Hold is (0, "Head"));
+Check("sotto zero ma sopra la soglia si regge ancora", Body(-10, 100, 100).Hold.Share is > 0.2f and < 0.22f);
+Check("chi e' piu' robusto regge di piu'", Body(-5, 100, 100, -85).Hold.Share > Body(-5, 100, 100, -10).Hold.Share);
+Check("vince la causa piu' vicina", Body(80, 100, 20).Hold.Cause == "Blood" && Body(-30, 100, 60).Hold.Cause == "Head");
+
+float Bear(float yaw, float x, float z) => ControlMath.Bearing(yaw, Vector3.Zero, new(x, 0, z));
+Check("davanti e' in alto, a destra e' a destra", Near(Bear(0, 0, -5), 0) && Near(Bear(0, 5, 0), MathF.PI / 2) && Near(Bear(0, -5, 0), -MathF.PI / 2));
+Check("alle spalle e' in basso", Near(MathF.Abs(Bear(0, 0, 5)), MathF.PI));
+Check("la freccia segue la visuale", Near(Bear(ControlMath.YawTowards(Vector3.Zero, new(3, 0, 4)), 3, 4), 0));
+
+float Area(Vector2 a, Vector2 b, Vector2 c) => ControlMath.TriangleRows(a, b, c).Sum(r => r.To - r.From);
+Check("la freccia e' piena, dritta o girata", MathF.Abs(Area(new(0, 0), new(20, 0), new(10, 20)) - 200) < 4
+    && MathF.Abs(Area(new(3, 1), new(24, 9), new(8, 22)) - 200.5f) < 6);
+Check("vicino e' piu' grande", Near(ControlMath.Nearness(10), 1.3f) && Near(ControlMath.Nearness(900), 0.7f) && ControlMath.Nearness(60) > ControlMath.Nearness(120));
+
+Check("il nord e' verso -Z, l'est a destra", Near(Bear(ControlMath.YawTowards(Vector3.Zero, new(0, 0, -1)), 1, 0), MathF.PI / 2));
+Check("distanze leggibili", ControlMath.DistanceText(3420) == "340 m" && ControlMath.DistanceText(9960) == "1.0 km" && ControlMath.DistanceText(12345) == "1.2 km");
+
+Check("la misura di un edificio", Near(ControlMath.Extent([new(-10, 5), new(110, 20), new(40, -30)]), 120));
+
+void Run(LiveCamera camera, CameraMood mood, float wanted, float seconds) { for (float t = 0; t < seconds; t += 1 / 60f) camera.Step(mood, wanted, 1 / 60f); }
+var calm = new CameraMood(false, false, false, 0);
+var live = new LiveCamera();
+Run(live, calm, 38, 2);
+Check("a riposo la visuale non cambia", Near(live.Distance, 1) && Near(live.Lift, 0) && Near(live.Widen, 0) && live.Shake == (0, 0));
+Run(live, calm with { Combat = true }, 38, 4);
+Check("nello scontro si allontana e si alza", MathF.Abs(live.Distance - 1.3f) < 0.01f && live.Lift > 2.9f);
+Run(live, calm, 38, 1);
+Check("una pausa nello scontro non la muove", MathF.Abs(live.Distance - 1.3f) < 0.01f);
+Run(live, calm, 38, 6);
+Check("finito lo scontro torna com'era", MathF.Abs(live.Distance - 1) < 0.01f && MathF.Abs(live.Lift) < 0.05f);
+Run(live, calm with { Indoors = true, Combat = true }, 52, 4);
+Check("al chiuso si avvicina anche se si combatte", MathF.Abs(52 * live.Distance - 26) < 0.5f);
+float taken = live.TakeOver(52);
+Run(live, calm with { Indoors = true, Combat = true }, taken, 4);
+Check("la rotella vince e non scatta", MathF.Abs(taken - 26) < 0.5f && Near(live.Distance, 1));
+live.Reset();
+Run(live, calm with { Indoors = true }, 12, 4);
+Check("al chiuso non allontana chi e' gia' vicino", Near(live.Distance, 1));
+Run(live, calm with { Speed = 130 }, 38, 4);
+Check("di corsa la vista si allarga poco", live.Widen is > 7.5f and <= 8);
+float Peak(float damage, float strength)
+{
+    var camera = new LiveCamera();
+    camera.Hit(damage, strength);
+    float most = 0;
+    for (int i = 0; i < 60; i++) { camera.Step(calm, 38, 1 / 60f); most = MathF.Max(most, MathF.Abs(camera.Shake.Pitch)); }
+    return camera.Shake == (0, 0) ? most : float.NaN;
+}
+Check("un colpo pesante scuote di piu', poco e per meno di un secondo", Peak(50, 1) > Peak(15, 1) && Peak(500, 1) < 0.023f && Peak(15, 1) > 0);
+
+int? Pick(float x, float y) { var w = new WheelPick(6); w.Move(new(x, y)); return w.Chosen; }
+Check("al centro la ruota non sceglie", Pick(0, 0) is null && Pick(20, -20) is null);
+Check("in alto la prima, poi in senso orario", Pick(0, -60) == 0 && Pick(52, -30) == 1 && Pick(52, 30) == 2 && Pick(0, 60) == 3 && Pick(-52, -30) == 5);
+Check("la prima si prende anche da sinistra", Pick(-8, -60) == 0);
+var back = new WheelPick(6);
+back.Move(new(4000, 0));
+back.Move(new(-WheelPick.Reach, 0));
+Check("si torna al centro con poca strada", back.Chosen is null);
+Check("ogni voce sta dove la si sceglie", new[] { 6, 8, 10 }.All(n => Enumerable.Range(0, n).All(i =>
+{
+    var wheel = new WheelPick(n);
+    wheel.Move(wheel.Way(i) * 60);
+    return wheel.Chosen == i;
+})));
+
+LootWish Press(bool all, bool theft, float seconds, LootPick? on = null, int scrollAt = -1)
+{
+    var pick = on ?? new LootPick();
+    pick.Update(false, false, theft, 0.05f);
+    var wish = LootWish.Nothing;
+    int steps = (int)MathF.Round(seconds / 0.05f);
+    for (int i = 0; i <= steps && wish == LootWish.Nothing; i++)
+    {
+        if (i == scrollAt) pick.Wheel(-1, 3);
+        wish = pick.Update(!all, all, theft, 0.05f);
+    }
+    return wish == LootWish.Nothing ? pick.Update(false, false, theft, 0.05f) : wish;
+}
+Check("un tocco prende, tenuto apre le altre azioni", Press(false, false, 0.1f) == LootWish.Take && Press(false, false, 1) == LootWish.Actions);
+Check("il secondo tasto prende tutto", Press(true, false, 0.1f) == LootWish.TakeAll);
+Check("un tocco non ruba mai", Press(false, true, 0.1f) == LootWish.Actions && Press(true, true, 0.1f) == LootWish.Nothing && Press(false, true, 0.4f) == LootWish.Nothing);
+Check("tenendo premuto si ruba", Press(false, true, 1) == LootWish.Take && Press(true, true, 1) == LootWish.TakeAll);
+Check("cambiare voce annulla il furto cominciato", Press(false, true, 0.6f, null, 5) == LootWish.Nothing);
+var early = new LootPick();
+Check("un tasto gia' premuto non prende niente", early.Update(true, false, true, 5) == LootWish.Nothing && early.Update(true, false, true, 5) == LootWish.Nothing);
+var short1 = new LootPick();
+short1.Wheel(-9, 4);
+short1.Fit(2);
+Check("se l'elenco si accorcia la scelta resta dentro", short1.Selected == 1);
+
+var round = new TargetCycle<int>();
+Check("si parte dal migliore", round.Next([1, 2, 3], null, 0) == 1);
+Check("poi si passa agli altri", round.Next([1, 2, 3], 1, 1) == 2 && round.Next([2, 1, 3], 2, 2) == 3);
+Check("finito il giro si ricomincia", round.Next([3, 1, 2], 3, 3) == 1);
+Check("dopo una pausa si riparte dal migliore", round.Next([2, 1, 3], 1, 20) == 2);
+Check("un solo nemico gia' attaccato: nessun altro", new TargetCycle<int>().Next([7], 7, 0) is null);
+Check("nessun nemico", new TargetCycle<int>().Next([], null, 0) is null);
+
 Console.WriteLine(failed == 0 ? "tutto a posto" : $"{failed} falliti");
 return failed;

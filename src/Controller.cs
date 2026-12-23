@@ -1,4 +1,5 @@
 using System.Numerics;
+using Meitou.Data.Ui;
 using Meitou.Data.World;
 using Meitou.Game;
 using Meitou.Game.Host.Input;
@@ -13,12 +14,12 @@ namespace MeitouDirectControl;
 /// Lo stato del controllo diretto. Gira tutto sul thread del gioco che disegna: non tocca mai il mondo, gli manda soltanto gli ordini
 /// che darebbe il giocatore (cosi' salvataggi, percorsi e collisioni restano quelli del gioco).
 /// </summary>
-sealed class Controller(ModContext context, Settings settings) : ICameraModifier
+sealed class Controller(ModContext context, Settings settings, FightWatch fights, LootWatch loot) : ICameraModifier
 {
     /// <summary>Ogni quanti tick (30 al secondo) si ripete l'ordine di movimento, e la svolta che lo ripete subito.</summary>
     const int OrderEvery = 3;
     const float TurnCos = 0.995f;
-    const float LockRange = 400, KeyTurn = 2.2f, WallGap = 2, GroundGap = 2.5f;
+    const float IndoorReach = 30, LockRange = 400, KeyTurn = 2.2f, WallGap = 2, GroundGap = 2.5f;
 
     static readonly InputAction[] s_taken =
     [
@@ -26,8 +27,11 @@ sealed class Controller(ModContext context, Settings settings) : ICameraModifier
         InputAction.RotateRight, InputAction.PitchUp, InputAction.PitchDown, InputAction.ZoomIn, InputAction.ZoomOut, InputAction.Orbit,
     ];
 
+    /// <summary>La versione, detta all'accensione: cosi' si vede subito quale copia sta usando il gioco.</summary>
+    static readonly string s_version = typeof(Controller).Assembly.GetName().Version?.ToString(3) ?? "";
+
     GameHost? _host;
-    bool _active, _moving, _autorun, _placed;
+    bool _active, _moving, _autorun, _placed, _yield;
     int _world = -1, _side = 1;
     CharacterId? _who, _target;
     float _yaw, _pitch = 0.25f, _wanted = 38, _distance = 38, _pivotY;
@@ -35,12 +39,89 @@ sealed class Controller(ModContext context, Settings settings) : ICameraModifier
     float _wheel;
     long _sentTick = long.MinValue;
     (string Building, int Floor)? _floor;
+    readonly LiveCamera _live = new();
+    CameraMood _mood;
+    FightWatch.Blow? _felt;
 
     /// <summary>Il controllo diretto guida la camera e il personaggio in questo momento.</summary>
     public bool Engaged { get; private set; }
 
     /// <summary>Il mouse gira la visuale (falso con Alt, una finestra o un menu aperti).</summary>
     public bool LookLocked { get; private set; }
+
+    /// <summary>Il personaggio controllato.</summary>
+    public CharacterId? Who => _who;
+
+    public GameHost? Host => _host;
+
+    /// <summary>Il mirino e il tasto Interagisci.</summary>
+    public Interaction Interaction => _interaction ??= new Interaction(this, settings, fights);
+
+    Interaction? _interaction;
+
+    /// <summary>Chi attacca, e il tasto per il bersaglio successivo.</summary>
+    public Threats Threats => _threats ??= new Threats(this, settings, fights);
+
+    Threats? _threats;
+
+    /// <summary>La ruota delle azioni rapide.</summary>
+    public QuickWheel Wheel => _quick ??= new QuickWheel(this, settings);
+
+    QuickWheel? _quick;
+
+    /// <summary>Il contenuto di corpi e casse sotto il mirino.</summary>
+    public QuickLoot Loot => _loot ??= new QuickLoot(this, settings, loot);
+
+    QuickLoot? _loot;
+
+    /// <summary>La bussola in alto.</summary>
+    public Compass Compass => _compass ??= new Compass(this, settings);
+
+    Compass? _compass;
+    CleanHud? _cleanHud;
+
+    /// <summary>I pannelli del gioco sono nascosti in questo momento (mai con Alt, una finestra o un dialogo aperti).</summary>
+    public bool CleanView { get; private set; }
+
+    /// <summary>Cambia l'opzione "Interfaccia pulita" come farebbe il giocatore, cosi' il gioco la salva.</summary>
+    public Action<bool>? KeepCleanUi { get; set; }
+
+    /// <summary>Dove guarda la visuale.</summary>
+    public float Yaw => _yaw;
+
+    /// <summary>Se la visuale e' agganciata a qualcuno, passa a <paramref name="id"/>.</summary>
+    public void LockTo(CharacterId id)
+    {
+        if (_target is not null) _target = id;
+    }
+    bool _drawFailed;
+
+    /// <summary>Disegna mirino e scritte; un errore le spegne e finisce nel log, senza fermare il gioco.</summary>
+    public void DrawInteraction(List<UiControl> controls)
+    {
+        if (_drawFailed) return;
+        int before = controls.Count;
+        try
+        {
+            Interaction.Draw(controls);
+            if (_host is null) return;
+            if (LookLocked) Threats.Draw(controls, _host.Player);
+            Compass.Draw(controls, _host.Player);
+            if (LookLocked) Wheel.Draw(controls, _host.Player);
+            (_cleanHud ??= new CleanHud(this)).Draw(controls, _host.Player);
+        }
+        catch (Exception e)
+        {
+            _drawFailed = true;
+            controls.RemoveRange(before, controls.Count - before);
+            context.Log($"crosshair turned off after an error: {e}");
+        }
+    }
+
+    /// <summary>
+    /// Lascia al personaggio l'ordine appena dato: i tasti di movimento gia' premuti non lo annullano, serve lasciarli e premerli di nuovo.
+    /// </summary>
+    public void YieldToOrder() => (_yield, _moving, _autorun) = (true, false, false);
 
     #region Tasti
 
@@ -49,19 +130,27 @@ sealed class Controller(ModContext context, Settings settings) : ICameraModifier
         if (_active)
         {
             TurnOff(key.Enqueue);
-            key.Frame?.Notify("Controllo diretto: spento");
+            key.Frame?.Notify("Direct control: off");
             return;
         }
         if (key.Frame is not { } frame) return;
         _who = null;
         if (Lead(frame) is null)
         {
-            frame.Notify("Seleziona prima un tuo personaggio", error: true);
+            frame.Notify("Select one of your characters first", error: true);
             return;
         }
         _active = true;
         _placed = false;
-        frame.Notify("Controllo diretto: attivo");
+        frame.Notify($"Direct control {s_version}: on");
+    }
+
+    public void ToggleCleanUi(ModKeyContext key)
+    {
+        if (!Engaged) return;
+        bool clean = !settings.CleanUi;
+        KeepCleanUi?.Invoke(clean);
+        key.Frame?.Notify(clean ? "Clean interface: hold Alt for the panels" : "Full interface");
     }
 
     public void ToggleWalk(ModKeyContext key)
@@ -70,7 +159,7 @@ sealed class Controller(ModContext context, Settings settings) : ICameraModifier
         int goal = c.RunSpeed == SpeedMode.Walk ? SpeedMode.Free : SpeedMode.Walk;
         int step = (goal - c.RunSpeed + SpeedMode.Count) % SpeedMode.Count;
         key.Enqueue(new RunSpeedCommand([c.Id], step) { Tick = key.Tick });
-        key.Frame?.Notify(goal == SpeedMode.Walk ? "Cammina" : "Corri");
+        key.Frame?.Notify(goal == SpeedMode.Walk ? "Walk" : "Run");
     }
 
     public void ToggleSneak(ModKeyContext key)
@@ -95,12 +184,12 @@ sealed class Controller(ModContext context, Settings settings) : ICameraModifier
         if (_target is not null)
         {
             _target = null;
-            frame.Notify("Bersaglio sganciato");
+            frame.Notify("Target released");
             return;
         }
         _target = FindTarget(frame);
-        if (Character(key.Snapshot, _target) is { } found) frame.Notify($"Bersaglio: {found.Name}");
-        else frame.Notify("Nessun bersaglio davanti a te", error: true);
+        if (Character(key.Snapshot, _target) is { } found) frame.Notify($"Target: {found.Name}");
+        else frame.Notify("No target in front of you", error: true);
     }
 
     #endregion
@@ -115,7 +204,7 @@ sealed class Controller(ModContext context, Settings settings) : ICameraModifier
         {
             // Partita nuova o caricata: gli identificativi di prima non valgono piu'.
             _world = frame.WorldNumber;
-            _active = _moving = _autorun = false;
+            _active = _moving = _autorun = _yield = false;
             _who = _target = null;
             _floor = null;
         }
@@ -128,8 +217,15 @@ sealed class Controller(ModContext context, Settings settings) : ICameraModifier
         if (engaged && !Engaged) _placed = false;
         if (!engaged && _moving) Halt(context.Enqueue);
         Engaged = engaged;
-        LookLocked = engaged && !frame.Alt && !frame.ModalOpen && !frame.TextInputFocused && !frame.ContextMenuOpen && !frame.DialogueOpen
-            && frame.UiVisible && frame.OpenScreens.Count == 0 && !_host.Player.UiCapturesPointer;
+        fights.Follow(engaged ? c!.Id : null);
+        Interaction.TakeMenu();   // prima di guardare i menu aperti: quello del tasto Interagisci diventa la lista
+        bool playing = engaged && !frame.Alt && !frame.ModalOpen && !frame.TextInputFocused && !frame.DialogueOpen
+            && frame.UiVisible && frame.OpenScreens.Count == 0;
+        LookLocked = playing && !frame.ContextMenuOpen && !_host.Player.UiCapturesPointer;
+        CleanView = playing && settings.CleanUi;
+        Interaction.Step(frame);
+        Threats.Step(frame);
+        Wheel.Step(frame);
         if (!engaged) return;
 
         _host.Player.Follow = null;   // la visuale e' del mod: quella del gioco le toglierebbe il bersaglio
@@ -139,9 +235,12 @@ sealed class Controller(ModContext context, Settings settings) : ICameraModifier
 
     void Move(ModFrame frame, CharacterSnapshot c)
     {
+        if (Interaction.ListOpen) return;
         bool typing = frame.ModalOpen || frame.TextInputFocused || frame.DialogueOpen;
         float forward = typing ? 0 : Axis(InputAction.MoveForward, InputAction.MoveBack);
         float right = typing ? 0 : Axis(InputAction.MoveRight, InputAction.MoveLeft);
+        if (_yield && (forward != 0 || right != 0)) return;
+        _yield = false;
         if (forward != 0) _autorun = false;
         if (_autorun && !typing) forward = 1;
 
@@ -161,12 +260,44 @@ sealed class Controller(ModContext context, Settings settings) : ICameraModifier
         var from = c.Position;
         float ahead = ControlMath.LookAhead(Speed(frame, c));
         var to = new Vector3(from.X + heading.X * ahead, from.Y, from.Z + heading.Y * ahead);
-        // Su un pendio il punto segue il terreno; dentro un edificio, o su un ponte, resta all'altezza del personaggio.
-        float ground = _host.Session.Camera.GroundAt(to.X, to.Z, from.Y + 10);
-        if (MathF.Abs(ground - from.Y) < ahead) to.Y = ground;
+        if (Indoors(from, heading, MathF.Min(ahead, IndoorReach)) is { } step)
+        {
+            // Contro un muro, o sull'orlo di un vuoto: il personaggio resta li' invece di cercare un'altra strada.
+            if (Vector3.Distance(step, from) < 1)
+            {
+                if (_moving) Halt(context.Enqueue);
+                return;
+            }
+            to = step;
+        }
+        else
+        {
+            // Su un pendio il punto segue il terreno; su un ponte resta all'altezza del personaggio.
+            float ground = _host.Session.Camera.GroundAt(to.X, to.Z, from.Y + 10);
+            if (MathF.Abs(ground - from.Y) < ahead) to.Y = ground;
+        }
 
         context.Enqueue(new MoveOrder([c.Id], to) { Tick = tick, Points = new Dictionary<CharacterId, Vector3> { [c.Id] = to } });
         (_moving, _sent, _sentTick) = (true, heading, tick);
+    }
+
+    /// <summary>
+    /// Il punto davanti seguendo i pavimenti dell'edificio, scale comprese; null all'aperto. Con un punto alla quota di partenza le scale
+    /// porterebbero sotto la rampa, e il gioco farebbe tornare indietro il personaggio per arrivarci.
+    /// </summary>
+    Vector3? Indoors(Vector3 from, Vector2 heading, float reach)
+    {
+        var up = new Vector3(0, 2, 0);
+        var near = from + new Vector3(heading.X, 0, heading.Y) * 8;
+        var interiors = _host!.Interiors;
+        if ((interiors.InteriorAt(from + up) ?? interiors.InteriorAt(near + up)) is not { } room) return null;
+
+        return ControlMath.FollowFloor(from, heading, reach, p =>
+        {
+            if (room.SurfaceUnder(p) is { } floor) return floor.Y;
+            float ground = _host.Session.Camera._ground(p.X, p.Z);
+            return MathF.Abs(ground - p.Y) < 4 ? ground : null;   // uscendo si prosegue sul terreno
+        });
     }
 
     void Halt(Action<SimCommand> enqueue)
@@ -179,15 +310,20 @@ sealed class Controller(ModContext context, Settings settings) : ICameraModifier
     {
         if (_moving) Halt(enqueue);
         if (Engaged && _host is not null) _host.Player.Follow = _who;   // il gioco continua a seguire lo stesso personaggio
-        _active = _autorun = Engaged = LookLocked = false;
+        _active = _autorun = _yield = Engaged = LookLocked = CleanView = false;
         _target = null;
     }
 
-    /// <summary>Mostra il piano del personaggio, solo quando cambia: PagSu e PagGiu' restano utilizzabili.</summary>
+    /// <summary>Legge la situazione per la visuale e mostra il piano del personaggio, solo quando cambia: PagSu e PagGiu' restano utilizzabili.</summary>
     void ShowFloor(ModFrame frame, CharacterSnapshot c)
     {
-        if (!settings.FollowFloor) return;
         (string, int)? now = frame.InteriorAt(c.Position + new Vector3(0, 2, 0)) is { } room ? (room.Building, room.Floor) : null;
+        _mood = new CameraMood(
+            Combat: settings.CombatCamera && c.Conscious && (c.InCombat || fights.TargetOf(c.Id) is not null || fights.AttackersOf(c.Id).Count > 0),
+            Sneak: settings.SneakCamera && (c.Orders & CharacterOrders.Sneak) != 0,
+            Indoors: settings.IndoorCamera && now is not null,
+            Speed: settings.RunCamera ? Speed(frame, c) : 0);
+        if (!settings.FollowFloor) return;
         if (now == _floor) return;
         _floor = now;
         if (now is { } inside) frame.ViewedFloor = inside.Item2;
@@ -223,9 +359,17 @@ sealed class Controller(ModContext context, Settings settings) : ICameraModifier
 
         float dt = (float)Math.Min(view.DeltaTime, 0.1);
         var feet = _host.Characters.TrackedPosition(c);
-        float height = c.TagHeight * settings.Height * (c.Down ? 0.4f : 1);
+        _live.Step(_mood, _wanted, dt);
+        if (fights.LastBlow is { } blow && !ReferenceEquals(blow, _felt))
+        {
+            // Quello che c'era gia' quando si accende il controllo non si sente.
+            if (_placed && blow.Who == c.Id && settings.HitShake > 0) _live.Hit(blow.Damage, settings.HitShake / 100f);
+            _felt = blow;
+        }
+        float height = c.TagHeight * settings.Height * (c.Down ? 0.4f : 1) + _live.Lift;
         if (!_placed)
         {
+            _live.Reset();
             // Si parte da dove guardava il gioco, alla distanza lasciata l'ultima volta.
             (_yaw, _distance, _pivotY, _placed) = (view.Camera.Yaw, _wanted, feet.Y + height, true);
             (_mouse, _wheel) = (Vector2.Zero, 0);
@@ -237,15 +381,15 @@ sealed class Controller(ModContext context, Settings settings) : ICameraModifier
         _pivotY = MathF.Abs(y - _pivotY) > 12 ? y : _pivotY + (y - _pivotY) * ControlMath.Blend(14, dt);
 
         var pivot = Shoulder(new Vector3(feet.X, _pivotY, feet.Z));
-        float room = Room(pivot, ControlMath.Back(_yaw, _pitch), _wanted);
+        float room = Room(pivot, ControlMath.Back(_yaw, _pitch), ControlMath.Zoom(_wanted * _live.Distance, 0));
         // Un ostacolo avvicina la visuale subito, poi ci si riallontana con calma.
         _distance = room < _distance ? room : _distance + (room - _distance) * ControlMath.Blend(8, dt);
 
         view.Camera.Target = pivot;
-        view.Camera.Yaw = _yaw;
-        view.Camera.Pitch = _pitch;
+        view.Camera.Yaw = _yaw + _live.Shake.Yaw;
+        view.Camera.Pitch = _pitch + _live.Shake.Pitch;
         view.Camera.Distance = _distance;
-        view.FieldOfViewOverride = settings.FieldOfView * MathF.PI / 180;
+        view.FieldOfViewOverride = (settings.FieldOfView + _live.Widen) * MathF.PI / 180;
 
         // La camera del gioco resta sul personaggio: da li' si caricano le zone, e da li' riparte quando si spegne il mod.
         _host.Session.Camera.Place(new Vector2(feet.X, feet.Z), _yaw, _pitch, _wanted, feet.Y);
@@ -260,16 +404,34 @@ sealed class Controller(ModContext context, Settings settings) : ICameraModifier
         _wheel += input._pending.Wheel;
         input._pending.Wheel = 0;
 
+        if (Interaction.ListOpen)
+        {
+            Interaction.Wheel(_wheel);
+            _wheel = 0;
+        }
+
+        if (Loot.TakesWheel && !Wheel.Open)
+        {
+            Loot.Wheel(_wheel);
+            _wheel = 0;
+        }
+
+        if (Wheel.Open)
+        {
+            Wheel.Move(_mouse * settings.Sensitivity);
+            Wheel.Scroll(_wheel);
+            (_mouse, _wheel) = (Vector2.Zero, 0);
+        }
+
         float speed = 0.003f * settings.Sensitivity;
         _yaw -= _mouse.X * speed;
         _pitch += _mouse.Y * speed * (settings.InvertY ? -1 : 1);
         if (!_host.Player.UiEditing)
         {
-            _yaw += Axis(InputAction.RotateRight, InputAction.RotateLeft) * KeyTurn * dt;
             _pitch += Axis(InputAction.PitchUp, InputAction.PitchDown) * KeyTurn * 0.5f * dt;
             _wheel += Axis(InputAction.ZoomIn, InputAction.ZoomOut) * 6 * dt;
         }
-        _wanted = ControlMath.Zoom(_wanted, _wheel);
+        if (_wheel != 0) _wanted = ControlMath.Zoom(_live.TakeOver(_wanted), _wheel);
         (_mouse, _wheel) = (Vector2.Zero, 0);
 
         if (_target is not null)
@@ -353,7 +515,7 @@ sealed class Controller(ModContext context, Settings settings) : ICameraModifier
         return found;
     }
 
-    static CharacterSnapshot? Character(WorldSnapshot snapshot, CharacterId? id)
+    public static CharacterSnapshot? Character(WorldSnapshot snapshot, CharacterId? id)
     {
         if (id is not { } wanted) return null;
         foreach (var c in snapshot.Characters)
