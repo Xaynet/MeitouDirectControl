@@ -2,7 +2,7 @@
 
 A mod for [MeitouClient](https://github.com/VlcekM/MeitouClient) (Kenshi): move your character with WASD, with the camera locked in third person behind them.
 
-> **Version 0.14.1.** Tested in game: movement, camera, stairs, crosshair, Interact key, action list, target, staying power bar, clean interface, compass, attacker arrows, live camera, action wheel, quick loot, and sending a companion to mine. Partly tested: next target. Not tested in game yet: the other companion orders, switching character, the squad roster, and opening the wheel with Tab. Built against Meitou 0.46.2.
+> **Version 0.14.1.** All features have been tested in game. Built against Meitou 0.46.2.
 
 ## Installation
 
