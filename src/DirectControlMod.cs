@@ -41,10 +41,10 @@ public sealed class DirectControlMod : IMod
         control.Command.Key = context.AddKeyAction("command", "Direct control: command companions (V)", _ => { });
         control.Command.SwitchKey = context.AddKeyAction("next-character", "Direct control: next character (X)", _ => { });
 
-        context.AddSystem("fight-watch", _ => fights.ForWorld(), SystemAnchor.End);
+        context.AddSystem("fight-watch", _ => FightWatch.ForWorld(), SystemAnchor.End);
         context.AddSystem("loot-watch", _ => LootWatch.ForWorld(context.Log), SystemAnchor.End);
-        context.AddSystem("squad-watch", _ => squad.ForWorld(), SystemAnchor.End);
         LootWatch.Register(context);
+        FightWatch.Register(context);
         context.AddFrame(control.Frame);
         context.AddCameraModifier(control);
         context.Log("ready: G turns direct control on");

@@ -30,9 +30,10 @@ static class EdgeWalk
 
     /// <summary>
     /// La strada da <paramref name="from"/> verso <paramref name="heading"/>. <paramref name="side"/> (1 o -1) e' il lato gia' preso, che ha la
-    /// precedenza cosi' non si oscilla; 0 se non ce n'e' uno. Null quando nemmeno la partenza e' un punto noto.
+    /// precedenza cosi' non si oscilla; 0 se non ce n'e' uno. Con <paramref name="around"/> falso gli ostacoli piccoli non si aggirano:
+    /// in una stanza ci si va apposta. Null quando nemmeno la partenza e' un punto noto.
     /// </summary>
-    public static Way? Find(Vector3 from, Vector2 heading, float reach, int side, Func<Vector3, float?> surface)
+    public static Way? Find(Vector3 from, Vector2 heading, float reach, int side, Func<Vector3, float?> surface, bool around = true)
     {
         if (surface(from) is not { } start) return null;
         from.Y = start;
@@ -62,7 +63,7 @@ static class EdgeWalk
             }
         }
 
-        if (Around(from, heading, side, surface) is { } past) return past;
+        if (around && Around(from, heading, side, surface) is { } past) return past;
         return progress >= Step * 2 ? best : new(from, 0, true);
     }
 

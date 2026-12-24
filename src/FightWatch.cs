@@ -1,111 +1,212 @@
+using System.Diagnostics;
 using Meitou.Data.Gameplay.Bodies;
+using Meitou.Game;
+using Meitou.Modding;
 using Meitou.Simulation;
 using Meitou.Simulation.Bodies;
 using Meitou.Simulation.Movement;
+using Meitou.Simulation.Network;
 
 namespace MeitouDirectControl;
 
+/// <summary>Il giocatore guida <paramref name="Who"/> e vuole sapere del suo scontro; con <paramref name="On"/> falso non piu'. Vale anche in pausa.</summary>
+sealed record WatchFight(CharacterId Who, bool On) : SimCommand, IPausedCommand;
+
 /// <summary>
 /// Chi sta attaccando davvero il personaggio controllato, e come stanno i due. Il gioco non lo pubblica per l'interfaccia, quindi lo legge un sistema del mondo, che
-/// guarda soltanto: cosi' segue anche i cambi di bersaglio decisi dal gioco e sparisce appena l'attacco finisce.
+/// guarda soltanto: cosi' segue anche i cambi di bersaglio decisi dal gioco e sparisce appena l'attacco finisce. Il mondo puo' essere sul server di
+/// un altro: come per <see cref="LootWatch"/>, richiesta e risposta passano per la rete.
 /// </summary>
 sealed class FightWatch
 {
-    sealed record Fight(CharacterId Who, CharacterId Target);
+    /// <summary>Ogni quanto si ripete la richiesta: il mondo puo' essere stato ricaricato, o averla persa.</summary>
+    const double RepeatSeconds = 2;
 
-    // Riferimenti immutabili: un thread li scrive, l'altro li legge interi.
-    volatile Fight? _fight;
-    volatile object? _who;
-    volatile Reading? _own, _foe;
-    volatile Assault? _assault;
-    volatile Blow? _blow;
+    static readonly HashSet<CharacterId> s_nobody = [];
+
+    CharacterId? _asked;
+    long _askedAt;
+    FightView? _view;
+    HashSet<CharacterId> _by = s_nobody;
 
     /// <summary>L'ultimo colpo subito dal personaggio seguito: <paramref name="Damage"/> in punti ferita. Ogni colpo e' un oggetto nuovo.</summary>
     public sealed record Blow(CharacterId Who, float Damage);
 
-    public Blow? LastBlow => _blow;
+    public Blow? LastBlow { get; private set; }
 
-    sealed record Assault(CharacterId On, HashSet<CharacterId> By);
+    public static void Register(ModContext context)
+    {
+        context.RegisterCommand("watch-fight", new WatchCodec(), MayWatch);
+        context.RegisterSnapshotExtra("watch", new ViewsCodec());
+    }
 
-    static readonly HashSet<CharacterId> s_nobody = [];
+    /// <summary>Il personaggio da seguire, una volta a fotogramma; null per nessuno.</summary>
+    public void Follow(PlayerInterface player, CharacterId? who)
+    {
+        if (who == _asked && (who is null || Stopwatch.GetElapsedTime(_askedAt).TotalSeconds < RepeatSeconds)) return;
+        var teller = who ?? _asked!.Value;
+        (_asked, _askedAt) = (who, Stopwatch.GetTimestamp());
+        player.Say(new WatchFight(teller, who is not null) { Tick = player.Session.CommandTick });
+    }
 
-    /// <summary>Chi sta attaccando <paramref name="who"/>; l'insieme non cambia piu' dopo essere stato pubblicato.</summary>
-    public IReadOnlySet<CharacterId> AttackersOf(CharacterId? who) => _assault is { } assault && assault.On == who ? assault.By : s_nobody;
+    public static WatchViews? ViewsOf(WorldSnapshot snapshot)
+    {
+        foreach (object extra in snapshot.Extras)
+            if (extra is WatchViews views) return views;
+        return null;
+    }
 
-    sealed record Reading(CharacterId Who, Condition Condition);
+    /// <summary>Quel che e' arrivato sul personaggio seguito, una volta a fotogramma.</summary>
+    public void Take(WatchViews? views)
+    {
+        var now = _asked is { } who ? views?.Fights.FirstOrDefault(f => f.Who == who) : null;
+        if (ReferenceEquals(now, _view)) return;
+        // Il primo sguardo a qualcuno non e' un colpo, nemmeno se ne ha gia' presi.
+        if (now is not null && _view is { } before && before.Who == now.Who && now.Blows > before.Blows) LastBlow = new Blow(now.Who, now.Damage);
+        (_view, _by) = (now, now is { By.Count: > 0 } ? [.. now.By] : s_nobody);
+    }
+
+    /// <summary>Chi sta attaccando <paramref name="who"/>.</summary>
+    public IReadOnlySet<CharacterId> AttackersOf(CharacterId? who) => _view is { } view && view.Who == who ? _by : s_nobody;
 
     /// <summary>Come sta <paramref name="who"/>; null se non e' uno dei due seguiti o non c'e' ancora una lettura.</summary>
     public Condition? ConditionOf(CharacterId? who) =>
-        _own is { } own && own.Who == who ? own.Condition : _foe is { } foe && foe.Who == who ? foe.Condition : null;
-
-    /// <summary>Il personaggio da seguire, dal thread che disegna.</summary>
-    public void Follow(CharacterId? who)
-    {
-        if (who is not { } id) _who = null;
-        else if (_who is not CharacterId known || known != id) _who = id;
-    }
+        who is null || _view is not { } view ? null : view.Who == who ? view.Own : view.Target == who ? view.Foe : null;
 
     /// <summary>Il bersaglio di <paramref name="who"/>, o null.</summary>
-    public CharacterId? TargetOf(CharacterId? who) => _fight is { } fight && fight.Who == who ? fight.Target : null;
+    public CharacterId? TargetOf(CharacterId? who) => _view is { } view && view.Who == who ? view.Target : null;
 
     /// <summary>Il sistema di un mondo nuovo o caricato.</summary>
-    public ITickSystem ForWorld()
+    public static ITickSystem ForWorld() => new Reader();
+
+    /// <summary>Dalla rete si segue solo un personaggio proprio.</summary>
+    static bool MayWatch(World world, WatchFight watch) => world.Players.SeatOf(watch) is { } seat && seat.MayOrder(world.Characters, watch.Who);
+
+    sealed class WatchCodec : ICommandCodec<WatchFight>
     {
-        (_fight, _own, _foe, _assault, _blow) = (null, null, null, null, null);
-        return new Reader(this);
+        public void Write(BinaryWriter writer, WatchFight command)
+        {
+            LootWire.Write(writer, command.Who);
+            writer.Write(command.On);
+        }
+
+        public WatchFight Read(BinaryReader reader, long tick) => new(LootWire.ReadId(reader), reader.ReadBoolean()) { Tick = tick };
     }
 
-    sealed class Reader(FightWatch watch) : ITickSystem
+    sealed class ViewsCodec : ISnapshotExtraCodec<WatchViews>
+    {
+        public void Write(BinaryWriter writer, WatchViews extra) => WatchWire.Write(writer, extra);
+
+        public WatchViews Read(BinaryReader reader) => WatchWire.Read(reader);
+    }
+
+    sealed class Reader : IPausedCommandHandler, ISnapshotSource
     {
         /// <summary>Sotto questi punti persi in un tick e' una ferita che peggiora, non un colpo.</summary>
         const float LeastBlow = 2;
 
-        (CharacterId Who, float Health)? _before;
+        /// <summary>Dopo questi tick senza sentirlo piu', chi guardava se n'e' andato.</summary>
+        const long ForgetTicks = 900;
+
+        /// <summary>Un giocatore che guarda, e quel che serve per accorgersi dei colpi.</summary>
+        sealed class Watcher(CharacterId who)
+        {
+            public CharacterId Who { get; } = who;
+            public long At;
+            public float? Health;
+            public int Blows;
+            public float Damage;
+            public CharacterId? Target;
+        }
+
+        readonly SortedDictionary<int, Watcher> _watchers = [];   // per giocatore
+        WatchViews? _views;
+
+        public void Inputs(World world, IReadOnlyList<SimCommand> commands)
+        {
+            bool changed = false;
+            foreach (var command in commands)
+            {
+                if (command is not WatchFight watch) continue;
+                if (!watch.On) changed |= _watchers.Remove(watch.Seat);
+                else
+                {
+                    if (!_watchers.TryGetValue(watch.Seat, out var known) || known.Who != watch.Who)
+                    {
+                        _watchers[watch.Seat] = known = new Watcher(watch.Who);
+                        changed = true;
+                    }
+                    known.At = world.Tick;
+                }
+            }
+            if (changed) Refresh(world);
+        }
 
         public void SlowWorld(World world)
         {
-            WatchBlows(world);
-            var now = Read(world);
-            bool changed = now != watch._fight;
-            if (changed) watch._fight = now;
+            if (_watchers.Count == 0) return;
+            bool changed = false;
+            foreach (int seat in _watchers.Where(w => world.Tick - w.Value.At > ForgetTicks).Select(w => w.Key).ToList()) changed |= _watchers.Remove(seat);
+            foreach (var watcher in _watchers.Values)
+            {
+                changed |= Hit(world, watcher);
+                changed |= watcher.Target != TargetIn(world, watcher.Who);
+            }
+            // Per il resto sei volte al secondo bastano agli occhi.
+            if (changed || world.Tick % 5 == 0) Refresh(world);
+        }
 
-            // Sei volte al secondo bastano agli occhi.
-            if (!changed && world.Tick % 5 != 0) return;
-            watch._own = Look(world, watch._who as CharacterId?);
-            watch._foe = Look(world, now?.Target);
-            watch._assault = Attackers(world, watch._who as CharacterId?);
+        public object? Publish(World world) => _views;
+
+        void Refresh(World world)
+        {
+            if (_watchers.Count == 0)
+            {
+                _views = null;
+                return;
+            }
+            var table = world.Characters;
+            var by = new Dictionary<CharacterId, List<CharacterId>>();
+            foreach (var watcher in _watchers.Values) by[watcher.Who] = [];
+            for (int slot = 0; slot < table.HighWater; slot++)
+                if (table.Cold(slot) is { Running: { Task: CharacterTask.Attack } run } && by.TryGetValue(run.Target, out var attackers)) attackers.Add(table.IdOf(slot));
+
+            var fights = new List<FightView>();
+            var factions = new HashSet<int>();
+            foreach (var watcher in _watchers.Values)
+            {
+                watcher.Target = TargetIn(world, watcher.Who);
+                if (table.TryResolveNext(watcher.Who, out int own) && table.Cold(own) is { } cold) factions.Add(cold.Faction);
+                fights.Add(new FightView(watcher.Who, watcher.Target, Look(world, watcher.Who), Look(world, watcher.Target), by[watcher.Who],
+                    watcher.Blows, watcher.Damage));
+            }
+            _views = new WatchViews(fights, SquadWatch.Read(world, factions));
         }
 
         /// <summary>A ogni tick, perche' un colpo toglie tutto in una volta: e' cosi' che si distingue dal sangue perso.</summary>
-        void WatchBlows(World world)
+        static bool Hit(World world, Watcher watcher)
         {
-            if (watch._who is not CharacterId who || !world.Characters.TryResolveNext(who, out int slot)
-                || world.Characters.Cold(slot)?.Medical is not { } medical)
+            if (!world.Characters.TryResolveNext(watcher.Who, out int slot) || world.Characters.Cold(slot)?.Medical is not { } medical)
             {
-                _before = null;
-                return;
+                watcher.Health = null;
+                return false;
             }
             float health = 0;
             foreach (var part in medical.Parts) health += part.Flesh - part.Stun;
-            if (_before is { } before && before.Who == who && before.Health - health >= LeastBlow) watch._blow = new Blow(who, before.Health - health);
-            _before = (who, health);
+            float lost = (watcher.Health ?? health) - health;
+            watcher.Health = health;
+            if (lost < LeastBlow) return false;
+            (watcher.Blows, watcher.Damage) = (watcher.Blows + 1, lost);
+            return true;
         }
 
-        static Assault? Attackers(World world, CharacterId? who)
-        {
-            if (who is not { } id) return null;
-            var table = world.Characters;
-            var by = new HashSet<CharacterId>();
-            for (int slot = 0; slot < table.HighWater; slot++)
-                if (table.Cold(slot) is { Running: { Task: CharacterTask.Attack } run } && run.Target == id) by.Add(table.IdOf(slot));
-            return new Assault(id, by);
-        }
+        static CharacterId? TargetIn(World world, CharacterId who) =>
+            world.Characters.TryResolveNext(who, out int slot) && world.Characters.Cold(slot)?.Running is { Task: CharacterTask.Attack } run && !run.Target.IsNone
+                ? run.Target : null;
 
-        static Reading? Look(World world, CharacterId? who)
-        {
-            if (who is not { } id || !world.Characters.TryResolveNext(id, out int slot)) return null;
-            return world.Characters.Cold(slot) is { Medical: { } medical } cold ? new Reading(id, Read(cold, medical)) : null;
-        }
+        static Condition? Look(World world, CharacterId? who) =>
+            who is { } id && world.Characters.TryResolveNext(id, out int slot) && world.Characters.Cold(slot) is { Medical: { } medical } cold
+                ? Read(cold, medical) : null;
 
         static Condition Read(CharacterCold cold, MedicalState medical)
         {
@@ -153,12 +254,5 @@ sealed class FightWatch
             (BodyPartType.Leg, BodySide.Right) => BodySlot.RightLeg,
             _ => BodySlot.Other,
         };
-
-        Fight? Read(World world)
-        {
-            if (watch._who is not CharacterId who || !world.Characters.TryResolveNext(who, out int slot)) return null;
-            return world.Characters.Cold(slot)?.Running is { Task: CharacterTask.Attack } run && !run.Target.IsNone
-                ? new Fight(who, run.Target) : null;
-        }
     }
 }

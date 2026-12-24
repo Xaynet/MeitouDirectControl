@@ -230,6 +230,11 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
             Squad.Reset();
         }
 
+        // Prima di cambiare personaggio: i compagni di quello di prima si leggono da qui.
+        var watched = FightWatch.ViewsOf(frame.Snapshot);
+        fights.Take(watched);
+        squad.Take(watched);
+
         var c = _active ? Lead(frame) : null;
         if (_active && c is null) TurnOff(context.Enqueue);
 
@@ -238,7 +243,7 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
         if (engaged && !Engaged) _placed = false;
         if (!engaged && _moving) Halt(context.Enqueue);
         Engaged = engaged;
-        fights.Follow(engaged ? c!.Id : null);
+        fights.Follow(_host.Player, engaged ? c!.Id : null);
         Interaction.TakeMenu();   // prima di guardare i menu aperti: quello del tasto Interagisci diventa la lista
         bool playing = engaged && !frame.Alt && !frame.ModalOpen && !frame.TextInputFocused && !frame.DialogueOpen
             && frame.UiVisible && frame.OpenScreens.Count == 0;
@@ -271,6 +276,7 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
         if (heading == Vector2.Zero || !c.Conscious || !c.CarriedBy.IsNone)
         {
             if (_moving) Halt(context.Enqueue);
+            if (!c.Conscious) _autorun = false;   // rialzandosi non si riparte da soli
             _edge.Update(BlockReason.None, 0);
             return;
         }
@@ -292,9 +298,9 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
         if (Indoors(from, heading, inside) is { } step)
         {
             // Contro un muro, o sull'orlo di un vuoto: si scivola di lato, o si resta li' invece di cercare un'altra strada.
-            if (Vector3.Distance(step, from) < 1)
+            if (Vector3.Distance(step, from) < 1.5f)
             {
-                if (AlongEdge(from, heading, inside, tick) is not { Blocked: false } way)
+                if (AlongEdge(from, heading, inside, tick, around: false) is not { Blocked: false } way)
                 {
                     Stand(tick);
                     return;
@@ -334,11 +340,11 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
     /// La strada lungo il bordo di dove il gioco fa camminare, e l'avviso se non si passa; null dove il gioco non lo sa ancora (zona che si
     /// carica, personaggio finito fuori): li' si ordina il punto dritto davanti e ci pensa lui.
     /// </summary>
-    EdgeWalk.Way? AlongEdge(Vector3 from, Vector2 heading, float reach, long tick)
+    EdgeWalk.Way? AlongEdge(Vector3 from, Vector2 heading, float reach, long tick, bool around = true)
     {
         var walk = _host!.Session.Walkability;
         var way = !settings.SlideAlongEdges || walk.AwaitsMesh(from.X, from.Z) ? null
-            : EdgeWalk.Find(from, heading, reach, _edgeSide, p => walk.TryStand(p.X, p.Z, p.Y, out float y) ? y : null);
+            : EdgeWalk.Find(from, heading, reach, _edgeSide, p => walk.TryStand(p.X, p.Z, p.Y, out float y) ? y : null, around);
         if (way is not { } found)
         {
             _edge.Update(BlockReason.None, tick);
@@ -364,12 +370,17 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
         var interiors = _host!.Interiors;
         if ((interiors.InteriorAt(from + up) ?? interiors.InteriorAt(near + up)) is not { } room) return null;
 
-        return ControlMath.FollowFloor(from, heading, reach, p =>
+        var floor = ControlMath.FollowFloor(from, heading, reach, p =>
         {
             if (room.SurfaceUnder(p) is { } floor) return floor.Y;
             float ground = _host.Session.Camera._ground(p.X, p.Z);
             return MathF.Abs(ground - p.Y) < 4 ? ground : null;   // uscendo si prosegue sul terreno
         });
+        var walk = _host.Session.Walkability;
+        if (floor is not { } goal || walk.AwaitsMesh(from.X, from.Z)) return floor;
+        // Il pavimento continua sotto un bancone o un tavolo: il gioco non ci passa, e per arrivare di la' ci girerebbe attorno.
+        return ControlMath.StopAtHole(from, goal, p => walk.TryStand(p.X, p.Z, p.Y, out float y) ? y : null,
+            (a, b) => walk.FindPath(a, b) is { Found: true } path ? path.Points : null);
     }
 
     void Halt(Action<SimCommand> enqueue)

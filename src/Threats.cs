@@ -32,7 +32,12 @@ sealed class Threats(Controller control, Settings settings, FightWatch fights)
         if (!fell || !control.LookLocked || control.Interaction.ListOpen || control.Wheel.Open || control.Who is not { } who) return;
 
         var player = host.Player;
-        if (Controller.Character(frame.Snapshot, who) is not { Conscious: true } self) return;
+        if (Controller.Character(frame.Snapshot, who) is not { } self) return;
+        if (!self.Conscious)
+        {
+            frame.Notify(control.Interaction.WhyDown(host, self), error: true);
+            return;
+        }
 
         double now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
         var current = fights.TargetOf(who);

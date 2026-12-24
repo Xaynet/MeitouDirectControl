@@ -92,7 +92,7 @@ sealed class Companions(Controller control, Settings settings, FightWatch fights
     }
 
     static string Doing(CharacterSnapshot c) =>
-        !c.CarriedBy.IsNone ? "Carried" : !c.Conscious ? "Down" : PortraitBar.IsIdle(c) ? "Idle"
+        !c.CarriedBy.IsNone ? "Carried" : Interaction.PlaysDead(c) ? "Playing dead" : !c.Conscious ? "Down" : PortraitBar.IsIdle(c) ? "Idle"
         : c.Activity is { Length: > 0 } activity ? Loc.Tr(activity) : HudPanels.TaskText(c.Task);
 
     /// <summary>Chi c'e', cosa fa e quanto e' lontano, a destra di <paramref name="x"/>.</summary>
@@ -118,7 +118,7 @@ sealed class Companions(Controller control, Settings settings, FightWatch fights
             var c = roll[i - 1];
             string doing = Doing(c);
             Cell("name", Short(c.Name, 16), 0, 0.36f, ink, "Left");
-            Cell("doing", Short(doing, 24), 0.38f, 0.44f, doing is "Down" or "Carried" ? Interaction.Red : doing == "Idle" ? s_idle : ink, "Left");
+            Cell("doing", Short(doing, 24), 0.38f, 0.44f, doing is "Down" or "Carried" or "Playing dead" ? Interaction.Red : doing == "Idle" ? s_idle : ink, "Left");
             Cell("far", Away(Vector3.Distance(c.Position, self.Position)), 0.82f, 0.18f, ink, "Right");
         }
         Interaction.Text(controls, "squad-help", $"{keys} Choose who", x + width / 2, y + 2 * s, s * 0.8f, new(0.95f, 0.93f, 0.85f, 0.55f), inner);

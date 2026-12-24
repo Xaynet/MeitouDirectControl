@@ -134,6 +134,40 @@ public static class ControlMath
         return solid;
     }
 
+    /// <summary>
+    /// <paramref name="goal"/>, o il punto dove fermarsi se in mezzo c'e' qualcosa che il gioco aggirerebbe con un giro largo.
+    /// <paramref name="stands"/> da' l'altezza a cui si sta in piedi vicino a un punto, o null; <paramref name="path"/> la strada del gioco, o null.
+    /// La strada si chiede solo se il tratto diritto e' interrotto: una soglia mal cucita si passa lo stesso.
+    /// </summary>
+    public static Vector3 StopAtHole(Vector3 from, Vector3 goal, Func<Vector3, float?> stands, Func<Vector3, Vector3, IReadOnlyList<Vector3>?> path)
+    {
+        if (stands(from) is not { } start) return goal;   // fuori da dove si cammina decide il gioco
+        var way = new Vector2(goal.X - from.X, goal.Z - from.Z);
+        float length = way.Length();
+        if (length < FloorStep) return goal;
+        way /= length;
+
+        var last = new Vector3(from.X, start, from.Z);
+        for (float gone = FloorStep; ; gone += FloorStep)
+        {
+            float at = MathF.Min(gone, length);
+            if (stands(new Vector3(from.X + way.X * at, last.Y, from.Z + way.Y * at)) is not { } y) break;
+            last = new Vector3(from.X + way.X * at, y, from.Z + way.Y * at);
+            if (at >= length) return goal;
+        }
+
+        if (path(from, goal) is not { } points) return last;
+        float walked = 0;
+        var before = new Vector2(from.X, from.Z);
+        foreach (var p in points)
+        {
+            var next = new Vector2(p.X, p.Z);
+            walked += Vector2.Distance(before, next);
+            before = next;
+        }
+        return walked <= length * 1.25f + 4 ? goal : last;
+    }
+
     /// <summary>La pagina dopo (<paramref name="step"/> 1) o prima (-1), saltando quelle che adesso non ci sono.</summary>
     public static int NextPage(int page, int step, int count, Func<int, bool> shown)
     {

@@ -26,11 +26,15 @@ sealed class QuickWheel(Controller control, Settings settings, Companions squad)
     delegate void Act(QuickWheel wheel, ModFrame frame, PlayerInterface player, CharacterSnapshot self);
 
     /// <summary>Una voce: con <paramref name="Order"/> accende o spegne quell'ordine, altrimenti fa <paramref name="Do"/>.</summary>
-    sealed record Entry(string Name, string Hint, CharacterOrders Order = CharacterOrders.None, Act? Do = null);
+    sealed record Entry(string Name, string Hint, CharacterOrders Order = CharacterOrders.None, Act? Do = null, Need Need = Need.Nothing);
+
+    /// <summary>In che stato deve essere chi si guida: le finestre e gli ordini permanenti si usano anche da svenuti, come nel gioco.</summary>
+    enum Need { Nothing, Awake, Standing }
 
     sealed record Page(string Name, Entry[] Entries, bool Squad = false);
 
-    static readonly Entry s_heal = new("Heal", "Bandage or repair: needs a kit, and standing still", Do: (wheel, frame, player, self) => wheel.Treat(frame, player, self));
+    static readonly Entry s_heal = new("Heal", "Bandage or repair: needs a kit, and standing still", Need: Need.Awake,
+        Do: (wheel, frame, player, self) => wheel.Treat(frame, player, self));
 
     static readonly Entry s_speed = new("Speed", "Walk, jog, run or keep pace with the group", Do: (_, frame, player, self) =>
     {
@@ -71,11 +75,11 @@ sealed class QuickWheel(Controller control, Settings settings, Companions squad)
             new("Tech", "Opens the research window", Do: (_, _, player, _) => Overview(player, 2)),
             new("Squad", "Opens the squad window", Do: (_, _, player, _) => Overview(player, 4)),
             new("Wiki", "Opens the Kenshi wiki in your web browser", Do: (_, _, _, _) => CommandDock.OpenWiki()),
-            new("Rescue", "Picks up the nearest downed ally", Do: (wheel, frame, player, self) =>
+            new("Rescue", "Picks up the nearest downed ally", Need: Need.Standing, Do: (wheel, frame, player, self) =>
                 wheel.Send(frame, player, "Rescue: looking for a downed ally", new RescueJobCommand([self.Id], false) { Tick = player.Session.CommandTick })),
-            new("Medic", "Treats the nearest wounded ally", Do: (wheel, frame, player, self) =>
+            new("Medic", "Treats the nearest wounded ally", Need: Need.Standing, Do: (wheel, frame, player, self) =>
                 wheel.Send(frame, player, "Medic: looking for a wounded ally", new MedicJobCommand([self.Id], false) { Tick = player.Session.CommandTick })),
-            new("Prospect", "Shows the resources of this place", Do: (_, _, player, _) => player.ExecuteUiAction("prospect", "")),
+            new("Prospect", "Shows the resources of this place", Need: Need.Standing, Do: (_, _, player, _) => player.ExecuteUiAction("prospect", "")),
             s_speed,
         ]),
     ];
@@ -182,8 +186,11 @@ sealed class QuickWheel(Controller control, Settings settings, Companions squad)
     void Give(ModFrame frame, PlayerInterface player, Entry entry)
     {
         if (Controller.Character(frame.Snapshot, control.Who) is not { } self) return;
-        // Da svenuti si possono ancora chiamare i compagni.
-        if (!self.Conscious && !s_pages[_page].Squad) return;
+        if (control.Host is { } host && !self.Conscious && (entry.Need == Need.Standing || entry.Need == Need.Awake && !Interaction.PlaysDead(self)))
+        {
+            frame.Notify(control.Interaction.WhyDown(host, self), error: true);
+            return;
+        }
         if (entry.Do is { } act)
         {
             act(this, frame, player, self);
@@ -196,15 +203,16 @@ sealed class QuickWheel(Controller control, Settings settings, Companions squad)
 
     void Treat(ModFrame frame, PlayerInterface player, CharacterSnapshot self)
     {
-        var patient = Controller.Character(frame.Snapshot, _patient) ?? self;
+        bool lying = Interaction.PlaysDead(self);
+        var patient = lying ? self : Controller.Character(frame.Snapshot, _patient) ?? self;
         string whom = patient.Id == self.Id ? "you" : patient.Name;
         if (patient.Body is not { Dead: false } body) return;
 
         // Kenshi ha due cure: bende (o riparazioni, le sceglie il gioco) e stecche, che servono solo a chi ha il kit.
-        bool splint = body.NeedsSplint && self.HasSplintKit;
+        bool splint = !lying && body.NeedsSplint && self.HasSplintKit;
         if (!body.NeedsAid && !splint)
         {
-            frame.Notify(body.NeedsSplint ? "A splint kit is needed" : patient.Id == self.Id ? "You have no wounds to treat" : $"{whom} has no wounds to treat");
+            frame.Notify(lying && body.NeedsSplint ? "Get up first to use a splint" : body.NeedsSplint ? "A splint kit is needed" : patient.Id == self.Id ? "You have no wounds to treat" : $"{whom} has no wounds to treat");
             return;
         }
         if (self.InCombat)
@@ -220,6 +228,13 @@ sealed class QuickWheel(Controller control, Settings settings, Companions squad)
         }
         control.YieldToOrder();
         long tick = player.Session.CommandTick;
+        if (lying)
+        {
+            // Un ordine di cura farebbe rialzare chi si finge morto; il lavoro da medico, dato cosi', lo fa curare da sdraiato.
+            player.Say(new MedicJobCommand([self.Id], false) { Tick = tick });
+            frame.Notify("Healing yourself while playing dead");
+            return;
+        }
         if (body.NeedsAid) player.Say(new TreatOrder([self.Id], patient.Id) { Tick = tick, Robot = body.NeedsRobotAid });
         if (splint) player.Say(new SplintOrder([self.Id], patient.Id) { Tick = tick, Queued = body.NeedsAid });
         frame.Notify(patient.Id == self.Id ? "Healing: stand still" : $"Healing {whom}: stand still");
@@ -276,6 +291,7 @@ sealed class QuickWheel(Controller control, Settings settings, Companions squad)
         bool lit = Lit(entry);
         string state = entry.Order != CharacterOrders.None ? lit ? "on" : "off"
             : s_pages[_page].Squad ? About(entry)
+            : entry == s_heal && Interaction.PlaysDead(self) ? self.Name
             : entry == s_heal ? Controller.Character(player.Session.CurrentSnapshot, _patient)?.Name ?? self.Name
             : entry == s_speed ? Speed(self.RunSpeed) : "";
         Interaction.Text(controls, "wheel-picked", entry.Name, centre.X, centre.Y - 20 * s, s * 1.05f, s_ink, 130 * s);

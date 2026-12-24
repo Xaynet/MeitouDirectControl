@@ -128,8 +128,14 @@ sealed class Interaction(Controller control, Settings settings, FightWatch fight
 
     /// <summary>Chi si controlla, se si finge morto: e' sveglio e puo' rialzarsi, chi e' svenuto no.</summary>
     CharacterSnapshot? PlayingDead(PlayerInterface player) =>
-        Controller.Character(player.Session.CurrentSnapshot, control.Who) is { Body: { PlayingDead: true, Dead: false }, CarriedBy.IsNone: true } self
-            ? self : null;
+        Controller.Character(player.Session.CurrentSnapshot, control.Who) is { } self && PlaysDead(self) ? self : null;
+
+    public static bool PlaysDead(CharacterSnapshot c) => c is { Body: { PlayingDead: true, Dead: false }, CarriedBy.IsNone: true };
+
+    /// <summary>Perche' chi e' a terra non puo' farlo.</summary>
+    public string WhyDown(GameHost host, CharacterSnapshot self) =>
+        PlaysDead(self) ? $"You are playing dead: press {KeyName(host)} to get up first"
+        : !self.CarriedBy.IsNone ? "You can't do it while carried" : "You can't do it while knocked out";
 
     #region Lista delle azioni
 
@@ -370,6 +376,8 @@ sealed class Interaction(Controller control, Settings settings, FightWatch fight
             Text(controls, "blocked", blocked == BlockReason.Steep ? "Too steep" : "Blocked", centre.X, centre.Y - 46 * s, s, s_ink with { W = 0.75f });
         if (PlayingDead(player) is not null)
         {
+            // Il mirino resta: serve per comandare i compagni.
+            if (settings.Crosshair) Crosshair(controls, centre, s, null);
             if (settings.Prompts)
             {
                 Text(controls, "name", "Playing dead", centre.X, centre.Y + 26 * s, s * 1.25f, s_ink);

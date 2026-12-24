@@ -380,5 +380,36 @@ Check("il loot arriva uguale", got.All.Count == 2 && got.All.Zip(sent.All).All(p
     && p.First.Theft == p.Second.Theft && p.First.Items.SequenceEqual(p.Second.Items)));
 Check("si puo' smettere di guardare", Wire(w => LootWire.WriteHolder(w, null), LootWire.ReadHolder) is null);
 
+// Lo scontro e i compagni.
+var hurt = new Condition([new(BodySlot.Head, "Head", 0.5f, false, 0.2f), new(BodySlot.LeftArm, "Braccio", 0, true, null)], 0.8f, "Blood", true, false, "Crawling", true);
+var whole = new Condition([], 1, "Oil", false, true, null, false);
+var watch = new WatchViews([new(new(1, 1), new CharacterId(2, 3), hurt, whole, [new(2, 3), new(7, 1)], 4, 12.5f), new(new(5, 1), null, whole, null, [], 0, 0)],
+    new Dictionary<CharacterId, MateState>
+    {
+        [new(1, 1)] = new(null, true, false, false), [new(8, 1)] = new(new Stance(new(1, 1), true, false), false, true, true),
+        [new(9, 1)] = new(new Stance(new(8, 1), false, true), false, false, false),
+    });
+var seen = Wire(w => WatchWire.Write(w, watch), WatchWire.Read);
+Check("lo scontro arriva uguale", seen.Fights.Count == 2 && seen.Fights.Zip(watch.Fights).All(p => p.First.Who == p.Second.Who && p.First.Target == p.Second.Target
+    && p.First.By.SequenceEqual(p.Second.By) && p.First.Blows == p.Second.Blows && p.First.Damage == p.Second.Damage && Alike(p.First.Own, p.Second.Own) && Alike(p.First.Foe, p.Second.Foe)));
+Check("i compagni arrivano uguali", seen.Mates.Count == 3 && seen.Mates.All(m => watch.Mates[m.Key] == m.Value));
+bool Alike(Condition? a, Condition? b) => a is null || b is null ? a is null && b is null
+    : a.State == b.State && a.BloodName == b.BloodName
+        && a.Bleeding == b.Bleeding && a.Animal == b.Animal && a.Hungry == b.Hungry && Close(a.BloodHold, b.BloodHold) && a.Parts.Count == b.Parts.Count
+        && a.Parts.Zip(b.Parts).All(p => p.First.Slot == p.Second.Slot && p.First.Name == p.Second.Name && p.First.Out == p.Second.Out
+            && Close(p.First.Health, p.Second.Health) && p.First.Hold.HasValue == p.Second.Hold.HasValue && Close(p.First.Hold ?? 0, p.Second.Hold ?? 0));
+bool Close(float a, float b) => MathF.Abs(a - b) < 0.003f;
+
+// Un bancone di traverso, largo 60: il pavimento c'e' anche sotto, ma il gioco ci gira attorno.
+float? Shop(Vector3 p) => p.X is > 12 and < 22 && MathF.Abs(p.Z) < 30 ? null : 0;
+IReadOnlyList<Vector3> Round(Vector3 a, Vector3 b) => [new(12, 0, 30), new(22, 0, 30), b];
+Check("davanti al bancone ci si ferma", ControlMath.StopAtHole(Vector3.Zero, new(30, 0, 0), Shop, Round) is { X: 12, Z: 0 });
+Check("anche con la meta dentro il bancone", ControlMath.StopAtHole(Vector3.Zero, new(17, 0, 0), Shop, Round) is { X: 12 });
+Check("lungo il bancone si prosegue", ControlMath.StopAtHole(new(10, 0, 0), new(10, 0, 30), Shop, Round) is { Z: 30 });
+Check("una soglia mal cucita si passa", ControlMath.StopAtHole(Vector3.Zero, new(30, 0, 0), Shop, (a, b) => [a, b]) is { X: 30 });
+Check("chi e' gia' fuori lo decide il gioco", ControlMath.StopAtHole(new(17, 0, 0), new(40, 0, 0), Shop, Round) is { X: 40 });
+Check("in una stanza non si aggira niente da soli", EdgeWalk.Find(new(12, 0, 24), Vector2.UnitX, 30, 1, Shop, around: false) is { Blocked: true }
+    && EdgeWalk.Find(new(12, 0, 24), Vector2.UnitX, 30, 1, Shop) is { Blocked: false });
+
 Console.WriteLine(failed == 0 ? "tutto a posto" : $"{failed} falliti");
 return failed;
