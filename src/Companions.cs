@@ -131,7 +131,7 @@ sealed class Companions(Controller control, Settings settings, FightWatch fights
 
     static readonly Vector4 s_idle = new(0.98f, 0.78f, 0.35f, 1);
 
-    static string Short(string text, int most) => text.Length <= most ? text : text[..(most - 1)].TrimEnd() + "...";
+    public static string Short(string text, int most) => text.Length <= most ? text : text[..(most - 1)].TrimEnd() + "...";
 
     #endregion
 

@@ -12,6 +12,12 @@ sealed class LootPick
     /// <summary>Oltre questi secondi la pressione non e' piu' un tocco.</summary>
     public const float TapSeconds = 0.3f;
 
+    /// <summary>Il valore di una pila; null se l'oggetto non ha un prezzo o non vale niente.</summary>
+    public static long? StackValue(int? each, int quantity) => each is > 0 and var one ? (long)one * Math.Max(1, quantity) : null;
+
+    /// <summary>I soldi come li scrive il gioco.</summary>
+    public static string Money(long cats) => "c." + cats.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+
     enum Button { None, One, All, Window }
 
     Button _button;

@@ -19,6 +19,9 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
     /// <summary>Ogni quanti tick (30 al secondo) si ripete l'ordine di movimento, e la svolta che lo ripete subito.</summary>
     const int OrderEvery = 3;
     const float TurnCos = 0.995f;
+
+    /// <summary>Per quanti tick, tornati ad andare dritti, ci si ricorda da che lato si stava girando attorno a qualcosa.</summary>
+    const int EdgeMemory = 30;
     const float IndoorReach = 30, LockRange = 400, KeyTurn = 2.2f, WallGap = 2, GroundGap = 2.5f;
 
     static readonly InputAction[] s_taken =
@@ -42,6 +45,12 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
     readonly LiveCamera _live = new();
     CameraMood _mood;
     FightWatch.Blow? _felt;
+    readonly BlockNotice _edge = new();
+    int _edgeSide;
+    long _edgeTick = long.MinValue, _turnTick;
+
+    /// <summary>Perche' il personaggio non va avanti, da mostrare adesso.</summary>
+    public BlockReason Blocked => _host is null ? BlockReason.None : _edge.Shown(context.Tick);
 
     /// <summary>Il controllo diretto guida la camera e il personaggio in questo momento.</summary>
     public bool Engaged { get; private set; }
@@ -212,6 +221,8 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
             // Partita nuova o caricata: gli identificativi di prima non valgono piu'.
             _world = frame.WorldNumber;
             _active = _moving = _autorun = _yield = false;
+            _edge.Update(BlockReason.None, 0);
+            _edgeTick = long.MinValue;
             _who = _target = null;
             _floor = null;
             Squad.Reset();
@@ -258,6 +269,7 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
         if (heading == Vector2.Zero || !c.Conscious || !c.CarriedBy.IsNone)
         {
             if (_moving) Halt(context.Enqueue);
+            _edge.Update(BlockReason.None, 0);
             return;
         }
         if (frame.Paused) return;
@@ -267,18 +279,34 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
         bool turned = Vector2.Dot(heading, _sent) < TurnCos;
         if (_moving && tick >= _sentTick && tick - _sentTick < (turned ? 1 : OrderEvery)) return;
 
+        if (tick == _edgeTick) return;   // fermo contro un bordo: si riprova una volta a tick, non a fotogramma
+
         var from = c.Position;
         float ahead = ControlMath.LookAhead(Speed(frame, c));
         var to = new Vector3(from.X + heading.X * ahead, from.Y, from.Z + heading.Y * ahead);
         if (Indoors(from, heading, MathF.Min(ahead, IndoorReach)) is { } step)
         {
-            // Contro un muro, o sull'orlo di un vuoto: il personaggio resta li' invece di cercare un'altra strada.
+            // Contro un muro, o sull'orlo di un vuoto: si scivola di lato, o si resta li' invece di cercare un'altra strada.
             if (Vector3.Distance(step, from) < 1)
             {
-                if (_moving) Halt(context.Enqueue);
+                if (AlongEdge(from, heading, MathF.Min(ahead, IndoorReach), tick) is not { Blocked: false } way)
+                {
+                    Stand(tick);
+                    return;
+                }
+                step = way.To;
+            }
+            else _edge.Update(BlockReason.None, tick);
+            to = step;
+        }
+        else if (AlongEdge(from, heading, ahead, tick) is { } way)
+        {
+            if (way.Blocked)
+            {
+                Stand(tick);
                 return;
             }
-            to = step;
+            to = way.To;
         }
         else
         {
@@ -289,6 +317,35 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
 
         context.Enqueue(new MoveOrder([c.Id], to) { Tick = tick, Points = new Dictionary<CharacterId, Vector3> { [c.Id] = to } });
         (_moving, _sent, _sentTick) = (true, heading, tick);
+    }
+
+    void Stand(long tick)
+    {
+        _edgeTick = tick;
+        if (_moving) Halt(context.Enqueue);
+    }
+
+    /// <summary>
+    /// La strada lungo il bordo di dove il gioco fa camminare, e l'avviso se non si passa; null dove il gioco non lo sa ancora (zona che si
+    /// carica, personaggio finito fuori): li' si ordina il punto dritto davanti e ci pensa lui.
+    /// </summary>
+    EdgeWalk.Way? AlongEdge(Vector3 from, Vector2 heading, float reach, long tick)
+    {
+        var walk = _host!.Session.Walkability;
+        var way = !settings.SlideAlongEdges || walk.AwaitsMesh(from.X, from.Z) ? null
+            : EdgeWalk.Find(from, heading, reach, _edgeSide, p => walk.TryStand(p.X, p.Z, p.Y, out float y) ? y : null);
+        if (way is not { } found)
+        {
+            _edge.Update(BlockReason.None, tick);
+            return null;
+        }
+
+        if (found.Turn != 0) (_edgeSide, _turnTick) = (found.Turn > 0 ? 1 : -1, tick);
+        else if (tick < _turnTick || tick - _turnTick > EdgeMemory) _edgeSide = 0;
+        // Chi scivola quasi di traverso su un pendio deve sapere perche' non sale; lungo un muro si vede da se'.
+        var why = found.Blocked || MathF.Abs(found.Turn) is >= 45 and < 90 ? EdgeWalk.Why(from, heading, walk.TerrainHeight) : BlockReason.None;
+        _edge.Update(found.Blocked || why == BlockReason.Steep ? why : BlockReason.None, tick);
+        return way;
     }
 
     /// <summary>

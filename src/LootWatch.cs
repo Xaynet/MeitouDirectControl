@@ -5,7 +5,7 @@ using Meitou.Simulation.Items;
 namespace MeitouDirectControl;
 
 /// <summary>Un oggetto che si puo' prendere; <paramref name="Chance"/> e' la probabilita' di rubarlo senza essere visti, se il gioco la da'.</summary>
-sealed record LootItem(InventoryItemToken Token, string Name, int Quantity, bool Worn, float? Chance);
+sealed record LootItem(InventoryItemToken Token, string Name, int Quantity, bool Worn, float? Chance, InventoryItemView View);
 
 /// <summary>Cosa c'e' in un corpo (<see cref="CharacterId"/>) o in una cassa (il suo id), letto al tick <paramref name="Tick"/>.</summary>
 sealed record LootContents(object Holder, long Tick, bool Theft, IReadOnlyList<LootItem> Items);
@@ -89,8 +89,9 @@ sealed class LootWatch
             {
                 index++;
                 if (item.LockedOn || !InventoryCommands.IsMovableSection(item.Section)) continue;
-                list.Add(new LootItem(InventoryItemToken.Of(InventoryItemView.Of(index, item)), item.ShownName(), item.Quantity,
-                    InventoryCommands.IsEquipmentSection(item.Section), chance(item)));
+                var view = InventoryItemView.Of(index, item);
+                list.Add(new LootItem(InventoryItemToken.Of(view), item.ShownName(), item.Quantity,
+                    InventoryCommands.IsEquipmentSection(item.Section), chance(item), view));
             }
             return list;
         }

@@ -1,9 +1,12 @@
 using System.Diagnostics;
 using System.Numerics;
+using Meitou.Data.Gameplay;
 using Meitou.Data.Ui;
 using Meitou.Game;
 using Meitou.Game.Host;
 using Meitou.Game.Host.Input;
+using Meitou.Game.Rendering.Ui;
+using Meitou.Game.Ui;
 using Meitou.Modding;
 using Meitou.Simulation;
 using Meitou.Simulation.Carrying;
@@ -30,9 +33,12 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
         public bool Open, Closing;
     }
 
+    static readonly Vector4 s_money = new(0.98f, 0.78f, 0.35f, 1);
+
     LootPick _pick = new();
     object? _holder;
-    LootContents? _shown;
+    LootContents? _shown, _priced;
+    long?[] _values = [];
     Opened? _opened;
     (long Tick, long At)? _taken;
 
@@ -166,19 +172,55 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
         player.Say(new CloseContainer { Tick = player.Session.CommandTick });
     }
 
+    /// <summary>
+    /// Quanto renderebbe ogni pila, come nella riga "Sell value" del gioco fuori dai negozi: ogni mercante poi applica i suoi prezzi. Si rifa'
+    /// solo quando cambia il contenuto; null dove il gioco non da' un prezzo.
+    /// </summary>
+    long?[] Values(PlayerInterface player, LootContents shown)
+    {
+        if (ReferenceEquals(shown, _priced)) return _values;
+        _priced = shown;
+        return _values = [.. shown.Items.Select(i => LootPick.StackValue(player.PricesOf?.Invoke(TooltipRuntime.ItemTip.Of(i.View))?.Sell, i.Quantity))];
+    }
+
+    /// <summary>L'immagine che l'oggetto ha nell'inventario, intera dentro il riquadro; niente finche' il gioco non l'ha caricata.</summary>
+    static void Icon(List<UiControl> controls, PlayerInterface player, string name, InventoryItemView item, UiRect box)
+    {
+        if (player.UiTextures is not { } textures
+            || player.ItemCells.ItemIcons?.Choose(item.Record, item.Material, item.Colour, false, item.DyeEnabled) is not { } choice) return;
+        string? file = choice.Source == ItemIconSource.File ? choice.File : null;
+        string? drawn = choice.Source == ItemIconSource.Render ? UiPainter.RenderedIconTexture(item.Record, item.Material, choice.Colour) : null;
+        if (textures.TryGetIconSampled(file, drawn) is not { Width: > 0, Height: > 0 } picture) return;
+
+        float fit = MathF.Min(box.Width / picture.Width, box.Height / picture.Height), width = picture.Width * fit, height = picture.Height * fit;
+        var image = new Dictionary<string, string> { ["ImageTexture"] = file is null ? drawn! : UiPainter.IconTexture(file) };
+        if (picture.FlipV) image["ImageFlipV"] = "true";
+        controls.Add(new($"directcontrol-{name}", "ImageBox",
+            new(box.X + (box.Width - width) / 2, box.Y + (box.Height - height) / 2, width, height), "", "", "", true, image, Vector4.Zero, Pickable: false));
+    }
+
     /// <summary>L'elenco accanto al mirino, con lo stesso aspetto della lista delle azioni.</summary>
-    public void Draw(List<UiControl> controls, string title, Vector2 centre, float s, string key, string allKey, string windowKey)
+    public void Draw(List<UiControl> controls, PlayerInterface player, string title, Vector2 centre, float s, string key, string allKey, string windowKey)
     {
         if (_shown is not { Items.Count: > 0 } shown) return;
         const int most = 7;
         int total = shown.Items.Count, count = Math.Min(most, total), first = Math.Clamp(_pick.Selected - most / 2, 0, total - count);
-        float width = 330 * s, row = 26 * s, pad = 10 * s, x = centre.X + 40 * s, inner = width - pad * 2, middle = x + width / 2;
+        float width = 420 * s, row = 34 * s, picture = 52 * s, price = 74 * s, extra = 46 * s, pad = 10 * s, x = centre.X + 40 * s, inner = width - pad * 2, middle = x + width / 2;
         float height = row * (count + 1) + 46 * s + pad * 2, y = centre.Y - height / 2;
         var main = shown.Theft ? Interaction.Red : new Vector4(0.95f, 0.93f, 0.85f, 0.95f);
 
         Interaction.Plate(controls, "loot", x, y, width, height, Interaction.s_plate);
+        // L'oggetto scelto anche in grande: nella riga un'arma lunga e' solo una lineetta.
+        const float big = 150;
+        float side = x + width + 6 * s;
+        if (side + big * s <= player.Width)
+        {
+            Interaction.Plate(controls, "loot-big", side, y, big * s, 130 * s, Interaction.s_plate);
+            Icon(controls, player, "loot-big-icon", shown.Items[Math.Clamp(_pick.Selected, 0, total - 1)].View, new(side + pad, y + pad, big * s - pad * 2, 130 * s - pad * 2));
+        }
+        var values = Values(player, shown);
         y += pad;
-        Interaction.Text(controls, "loot-title", title, middle, y, s * 1.1f, main, inner - 60 * s, "Left");
+        Interaction.Text(controls, "loot-title", title, middle - 30 * s, y, s * 1.1f, main, inner - 60 * s, "Left");
         if (total > count) Interaction.Text(controls, "loot-count", $"{_pick.Selected + 1} / {total}", middle, y + 2 * s, s * 0.8f, main with { W = 0.55f }, inner, "Right");
         y += row;
         for (int i = 0; i < count; i++, y += row)
@@ -194,8 +236,14 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
             var ink = main with { W = chosen ? 1 : 0.65f };
             string name = item.Quantity > 1 ? $"{item.Name}  x{item.Quantity}" : item.Name;
             string note = item.Chance is { } chance ? $"{chance * 100:0}%" : item.Worn ? "worn" : "";
-            Interaction.Text(controls, $"loot-{i}", name, middle - 22 * s, y + 2 * s, s * 0.95f, ink, inner - 54 * s, "Left");
-            if (note.Length > 0) Interaction.Text(controls, $"loot-note-{i}", note, middle, y + 3 * s, s * 0.8f, ink, inner - pad, "Right");
+            float left = x + pad + picture + 8 * s, right = x + width - pad - 4 * s, wide = right - price - extra - left;
+            Icon(controls, player, $"loot-icon-{i}", item.View, new(x + pad, y + s, picture, row - 4 * s));
+            Interaction.Text(controls, $"loot-{i}", Companions.Short(name, 30), left + wide / 2, y + 6 * s, s * 0.95f, ink, wide, "Left");
+            if (note.Length > 0)
+                Interaction.Text(controls, $"loot-note-{i}", note, right - price - extra / 2, y + 7 * s, s * 0.8f, ink with { W = ink.W * 0.8f }, extra, "Right");
+            if (values[first + i] is { } value)
+                Interaction.Text(controls, $"loot-value-{i}", LootPick.Money(value), right - price / 2, y + 7 * s, s * 0.85f,
+                    s_money with { W = chosen ? 1 : 0.75f }, price, "Right");
         }
         var faint = main with { W = 0.7f };
         y += 3 * s;

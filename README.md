@@ -2,7 +2,7 @@
 
 A mod for [MeitouClient](https://github.com/VlcekM/MeitouClient) (Kenshi): move your character with WASD, with the camera locked in third person behind them.
 
-> **Version 0.15.0.** All features have been tested in game. Built against Meitou 0.46.2.
+> **Version 0.17.2.** Requires MeitouClient >= 0.46.2. Feedback and bug reports are appreciated: open an [issue](https://github.com/Xaynet/MeitouDirectControl/issues).
 
 ## Installation
 
@@ -20,7 +20,7 @@ If something goes wrong, the mod's messages are in `log.txt`, next to the Meitou
 | W A S D | Move the character relative to the camera (these are the camera keys set in the game) |
 | Mouse, wheel | Turn the camera, zoom in or out |
 | E | Interact with what is under the crosshair: a tap does the action shown, holding opens the list of the others |
-| Facing a body or a container | A list of the contents appears: wheel to scroll, E takes the item, R takes everything except worn gear, F opens the full game window, holding E opens the other actions. If it is theft the list is red: E, R and F have to be held, and tapping E opens the other actions |
+| Facing a body or a container | A list of the contents appears, with each item's icon and sell value: wheel to scroll, E takes the item, R takes everything except worn gear, F opens the full game window, holding E opens the other actions. If it is theft the list is red: E, R and F have to be held, and tapping E opens the other actions |
 | List open | Wheel or W / S to scroll, E to confirm; Esc, right click or A / D to cancel |
 | Q | Attacks the next target: first whoever is attacking you, then hostiles in sight within 30 metres |
 | Tab (held) | Action wheel: move the mouse towards an entry and release; the mouse wheel changes page. *Orders*: Heal, Block, Hold, Passive, Jobs, Ranged, Taunt, Sneak. *Companions* (only if you have squad mates): Follow, Guard, Wait, Go there, Attack, Medic, Carry, Passive; next to it is a roster of your companions and what they are doing, and Q / E choose who gets the orders. *Menus*: Inventory, Stats, Map, Tech, Squad, Wiki, Rescue, Medic, Prospect, Speed. Releasing in the centre, Esc or right click cancels |
@@ -45,13 +45,14 @@ Selecting another character (portrait or number keys) switches control to them.
 
 ### Movement and camera
 
-- Movement uses the game's own orders: the character may walk around an obstacle instead of stopping in front of it.
+- Kenshi does not let anyone walk on slopes above 40 degrees, even where they look passable. Where the ground ends, the character follows the edge or stops, and the screen says "Too steep" or "Blocked". Both can be turned off in the options.
 - Moving cancels the current order, including an attack. After pressing E, release the movement keys and press them again to take control back.
 - The camera reacts: it pulls back and rises in a fight, lowers when sneaking, moves closer indoors, widens the view when running, and shakes when you are hit. The mouse wheel takes priority until the situation changes. Each effect can be turned off on the Mods page.
 
 ### Interaction and loot
 
 - Hostile actions (attacking someone who isn't hostile, stealing, kidnapping, knocking out) are shown in red and are confirmed by holding E for half a second.
+- The value in the quick loot list is for the whole stack and is the game's plain "Sell value": each trader then applies their own prices.
 - Quick loot appears within 3.5 metres, never in combat or while paused, and only for downed bodies and unlocked containers. The game decides space, weight, theft and witnesses. When you play on someone else's server the list doesn't appear and the game's own window is used.
 
 ### Combat
@@ -80,7 +81,7 @@ Selecting another character (portrait or number keys) switches control to them.
 
 - In multiplayer, the server and all players need the same mod. V is also the push-to-talk key there: change one of the two on the Controls page.
 - Windows and Linux. macOS is not supported.
-- The mod uses some of Meitou's internals: after a game update it may need to be rebuilt or fixed.
+- The mod uses some of Meitou's internals: a future game update may require a new version of the mod.
 
 ## Building
 

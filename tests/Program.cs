@@ -56,6 +56,79 @@ Check("di fianco alla rampa si resta a terra", At(Walk(new(0, 0, 8), 1, 0, 30), 
 Check("senza pavimento non si inventa un punto", ControlMath.FollowFloor(Vector3.Zero, Vector2.UnitX, 20, _ => null) is null);
 Check("una soglia si attraversa", ControlMath.FollowFloor(Vector3.Zero, Vector2.UnitX, 20, p => p.X is > 7 and < 13 ? null : 0) is { X: 20 });
 
+// Il bordo del terreno: un piano, con quello che ogni prova ci toglie.
+EdgeWalk.Way Edge(Func<Vector3, float?> land, float x = 1, float z = 0, int side = 1, Vector3 at = default) =>
+    EdgeWalk.Find(at, Vector2.Normalize(new(x, z)), 40, side, land)!.Value;
+Check("sul piano si va dritti", Edge(_ => 0) is { Blocked: false, Turn: 0, To.X: 40 });
+Check("una salita che il gioco permette si fa", Edge(p => p.X * 0.8f) is { Blocked: false, Turn: 0 } up && Near(up.To.Y, 32));
+Check("il bordo preso di sbieco si segue", Edge(p => p.X > 3 ? null : 0, 1, 1) is { Blocked: false, Turn: > 0 and <= 60 } slid && slid.To.Z > 15);
+Check("anche dall'altra parte", Edge(p => p.X > 3 ? null : 0, 1, -1) is { Blocked: false, Turn: < 0 } other && other.To.Z < -15);
+Check("contro un muro preso di petto ci si ferma", Edge(p => p.X > 1 ? null : 0) is { Blocked: true });
+Check("prima ci si arriva vicino", Edge(p => p.X > 17 ? null : 0) is { Blocked: false } near && near.To.X > 4);
+Check("un sasso si aggira", Edge(p => new Vector2(p.X - 8, p.Z).Length() < 7 ? null : 0) is { Blocked: false } skirt && skirt.Turn != 0);
+Check("a parita' si tiene il lato gia' preso", Edge(p => new Vector2(p.X - 8, p.Z).Length() < 7 ? null : 0, side: -1).Turn < 0);
+Check("in un angolo chiuso ci si ferma", Edge(p => p.X > 1 || MathF.Abs(p.Z) > 3 ? null : 0) is { Blocked: true });
+Check("un gradino troppo alto non si salta", Edge(p => p.X > 1 ? 10 : 0) is { Blocked: true });
+Check("fuori da dove si cammina decide il gioco", EdgeWalk.Find(default, Vector2.UnitX, 40, 1, _ => null) is null);
+// Camminando davvero lungo un bordo non si deve oscillare ne' uscirne.
+var walker = Vector3.Zero;
+bool inside = true, steady = true;
+for (int i = 0; i < 60; i++)
+{
+    var way = Edge(p => p.X > 3 ? null : 0, 1, 1, 1, walker);
+    var move = way.To - walker;
+    steady &= !way.Blocked && move.Z >= 0;
+    walker += Vector3.Normalize(move) * MathF.Min(move.Length(), 4);
+    inside &= walker.X <= 3.01f;
+}
+Check("lungo il bordo si avanza senza oscillare", steady && inside && walker.Z > 150);
+// Come nel gioco: a ogni ordine si fa un pezzo di strada e si ricalcola, ricordando il lato.
+int checks = 0;
+(Vector3 End, bool Stopped, bool Back) Stroll(Func<Vector3, float?> land, int steps, float pace)
+{
+    var at = Vector3.Zero;
+    int lane = 0, last = 0;
+    bool turned = false;
+    for (int i = 0; i < steps; i++)
+    {
+        checks = 0;
+        var way = EdgeWalk.Find(at, Vector2.UnitX, 40, lane, p => { checks++; return land(p); })!.Value;
+        if (way.Blocked) return (at, true, turned);
+        int now = MathF.Sign(way.Turn);
+        if (now != 0) (turned, lane, last) = (turned || last != 0 && now != last, now, now);
+        var move = way.To - at;
+        var to = at + Vector3.Normalize(move) * MathF.Min(move.Length(), pace);
+        if (land(to) is not null) at = to;
+    }
+    return (at, false, turned);
+}
+bool allPast = true, noneBack = true;
+foreach (float radius in new[] { 2f, 4, 6, 8, 10 })
+    foreach (float off in new[] { -5f, -1, 0, 1, 5 })
+        foreach (float pace in new[] { 1.5f, 4, 9 })
+        {
+            var (end, stopped, flip) = Stroll(p => new Vector2(p.X - 40, p.Z - off).Length() < radius ? null : 0, 200, pace);
+            if (stopped || end.X < 60) { allPast = false; Console.WriteLine($"  sasso {radius} {off} {pace}: {end} fermo {stopped}"); }
+            if (flip) { noneBack = false; Console.WriteLine($"  sasso {radius} {off} {pace}: cambia lato"); }
+        }
+Check("i sassi si aggirano camminando", allPast);
+Check("senza cambiare lato a meta'", noneBack);
+Check("davanti a un muro lungo ci si ferma", Stroll(p => p.X > 40 ? null : 0, 200, 4) is { Stopped: true } wall && wall.End.X > 34 && MathF.Abs(wall.End.Z) < 1);
+Check("i controlli per ordine restano pochi", checks < 400);
+Check("si riconosce il pendio, in su e in giu'", EdgeWalk.Why(default, Vector2.UnitX, (x, _) => x) == BlockReason.Steep
+    && EdgeWalk.Why(default, Vector2.UnitX, (x, _) => -x) == BlockReason.Steep);
+Check("in piano e' un ostacolo", EdgeWalk.Why(default, Vector2.UnitX, (x, _) => x * 0.3f) == BlockReason.Obstacle);
+Check("sopra un pavimento il terreno non conta", EdgeWalk.Why(new(0, 20, 0), Vector2.UnitX, (x, _) => x * 2) == BlockReason.Obstacle);
+var edge1 = new BlockNotice();
+Check("senza ostacoli nessun avviso", edge1.Shown(0) == BlockReason.None);
+for (long t = 100; t <= 105; t++) edge1.Update(BlockReason.Steep, t);
+Check("un tocco del bordo non avvisa", edge1.Shown(105) == BlockReason.None);
+for (long t = 106; t <= 112; t++) edge1.Update(BlockReason.Steep, t);
+Check("chi insiste viene avvisato", edge1.Shown(112) == BlockReason.Steep);
+Check("poi l'avviso sparisce da solo", edge1.Shown(120) == BlockReason.None);
+edge1.Update(BlockReason.None, 113);
+Check("o appena si passa", edge1.Shown(113) == BlockReason.None);
+
 ActionList List(params string[] rows) => new("prova", [.. rows.Select(r => new ActionRow(r, "", r.StartsWith('!'), () => { }))]);
 var menu = List("!attacca", "segui", "parla");
 Check("un'azione ostile non e' mai gia' scelta", menu.Selected == 1);
@@ -198,6 +271,9 @@ LootWish Window(bool theft, float seconds, bool already = false)
         if (pick.Update(false, false, theft, 0.05f, true) is var wish and not LootWish.Nothing) return wish;
     return pick.Update(false, false, theft, 0.05f);
 }
+Check("il valore e' quello di tutta la pila", LootPick.StackValue(60, 3) == 180 && LootPick.StackValue(95, 1) == 95);
+Check("senza prezzo non si scrive niente", LootPick.StackValue(null, 3) is null && LootPick.StackValue(0, 3) is null);
+Check("i soldi si scrivono come nel gioco", LootPick.Money(16262) == "c.16,262" && LootPick.Money(40) == "c.40");
 Check("F apre la finestra con un tocco", Window(false, 0.1f) == LootWish.Window);
 Check("F lento apre comunque la finestra", Window(false, 1) == LootWish.Window);
 Check("se e' un furto F va tenuto", Window(true, 0.1f) == LootWish.Nothing && Window(true, 1) == LootWish.Window);

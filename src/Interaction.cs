@@ -344,6 +344,8 @@ sealed class Interaction(Controller control, Settings settings, FightWatch fight
             return;
         }
         if (control.Wheel.Open) return;
+        if (settings.EdgeNotice && control.Blocked is var blocked and not BlockReason.None)
+            Text(controls, "blocked", blocked == BlockReason.Steep ? "Too steep" : "Blocked", centre.X, centre.Y - 46 * s, s, s_ink with { W = 0.75f });
         var aim = Look(player);
         if (settings.Crosshair) Crosshair(controls, centre, s, aim);
         if (!settings.Prompts || aim is not { InReach: true })
@@ -360,7 +362,7 @@ sealed class Interaction(Controller control, Settings settings, FightWatch fight
 
         if (control.Loot.Shown)
         {
-            control.Loot.Draw(controls, aim.Name, centre, s, KeyName(host), KeyName(host, control.Loot.AllKey, "R"),
+            control.Loot.Draw(controls, player, aim.Name, centre, s, KeyName(host), KeyName(host, control.Loot.AllKey, "R"),
                 KeyName(host, control.Loot.WindowKey, "F"));
             return;
         }

@@ -53,6 +53,12 @@ public sealed class Settings
     [Setting("Interaction labels", Hint = "Name and action of what is under the crosshair.", SubGroup = "Interaction")]
     public bool Prompts { get; set; } = true;
 
+    [Setting("Slide along edges", Hint = "Where the ground ends, the character follows the edge or stops, instead of looking for another way round.", SubGroup = "Movement")]
+    public bool SlideAlongEdges { get; set; } = true;
+
+    [Setting("Blocked notice", Hint = "Says \"Too steep\" or \"Blocked\" when the character cannot go further.", SubGroup = "Movement")]
+    public bool EdgeNotice { get; set; } = true;
+
     [Setting("Quick loot", Hint = "Shows what a body or container holds next to the crosshair, and takes it without opening a window.", SubGroup = "Interaction")]
     public bool QuickLoot { get; set; } = true;
 

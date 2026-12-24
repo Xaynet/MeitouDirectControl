@@ -16,5 +16,6 @@
     <Compile Include="../src/LootPick.cs" />
     <Compile Include="../src/TapHold.cs" />
     <Compile Include="../src/IdleNotice.cs" />
+    <Compile Include="../src/EdgeWalk.cs" />
   </ItemGroup>
 </Project>
