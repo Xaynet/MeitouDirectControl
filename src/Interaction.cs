@@ -26,7 +26,7 @@ sealed class Interaction(Controller control, Settings settings, FightWatch fight
     /// <summary>Cio' che sta sotto il mirino: nome, azione del tocco e se si arriva a usarlo da qui.</summary>
     /// <remarks><paramref name="List"/>: il tocco apre la lista; <paramref name="Loot"/>: l'oggetto altrui da rubare tenendo premuto.</remarks>
     /// <remarks><paramref name="Holder"/>: il corpo o la cassa di cui si puo' mostrare il contenuto da qui.</remarks>
-    sealed record Aim(string Name, string Verb, Vector4 Colour, bool InReach, bool List, bool Theft, int? Loot, object? Holder);
+    sealed record Aim(string Name, string Verb, Vector4 Colour, bool InReach, bool List, bool Theft, int? Loot, object? Holder, bool Far);
 
     /// <summary>Da quanto vicino si vede cosa c'e' dentro.</summary>
     const float LootReach = 35;
@@ -46,6 +46,9 @@ sealed class Interaction(Controller control, Settings settings, FightWatch fight
 
     /// <summary>L'azione da tasti del mod; senza un tasto scelto dal giocatore vale E.</summary>
     public ModKeyAction? Key { get; set; }
+
+    /// <summary>Sotto il mirino c'e' qualcosa che avrebbe l'elenco del loot.</summary>
+    public bool AtLoot => _aim?.Holder is not null;
 
     public bool HidesCursor => settings.Crosshair;
 
@@ -266,10 +269,12 @@ sealed class Interaction(Controller control, Settings settings, FightWatch fight
 
             float away = Vector3.Distance(ray.Origin + ray.Direction * distance, self.Position);
             object? holder = null;
-            if (away <= LootReach && who is { IsPlayer: false, Down: true, CanOpenInventory: true } && (pointer is "search" or "scavenge")) holder = who.Id;
-            else if (away <= LootReach && kind == WorldPicking.Picked.Container && player.Furniture.PickContainer(at) is { Locked: false } open
+            if (who is { IsPlayer: false, Down: true, CanOpenInventory: true } && (pointer is "search" or "scavenge")) holder = who.Id;
+            else if (kind == WorldPicking.Picked.Container && player.Furniture.PickContainer(at) is { Locked: false } open
                 && !player.TownMachines.IsBench(open)) holder = open.Id;
-            return new Aim(name, verb, PointerView.PointerColour(pointer), away <= settings.Reach, list, theft, loot, holder);
+            bool far = holder is not null && !ControlMath.AtHand(ray.Origin + ray.Direction * distance, self.Position, LootReach)
+                && !(who is not null && ControlMath.AtHand(who.Position, self.Position, LootReach));
+            return new Aim(name, verb, PointerView.PointerColour(pointer), away <= settings.Reach, list, theft, loot, far ? null : holder, far);
         }
         finally
         {
@@ -376,7 +381,15 @@ sealed class Interaction(Controller control, Settings settings, FightWatch fight
         Text(controls, "verb", verb, centre.X, top, s, s_ink);
         if (_steal is { } steal)
             Progress(controls, centre.X - 60 * s, top + 26 * s, 120 * s, s, steal.Held / ActionList.HoldSeconds);
-        else control.Command.Draw(controls, player, centre.X, top + 24 * s, s, named: aim.Name.Length > 0);
+        else
+        {
+            if (control.Loot.WhyNot(player, aim.Far) is { } why)
+            {
+                Text(controls, "loot-why", why, centre.X, top + 22 * s, s * 0.8f, s_ink with { W = 0.6f });
+                top += 20 * s;
+            }
+            control.Command.Draw(controls, player, centre.X, top + 24 * s, s, named: aim.Name.Length > 0);
+        }
     }
 
     string KeyName(GameHost host) => KeyName(host, Key, "E");

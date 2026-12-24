@@ -35,8 +35,11 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
 
     static readonly Vector4 s_money = new(0.98f, 0.78f, 0.35f, 1);
 
+    bool _fighting;
     LootPick _pick = new();
     object? _holder;
+    long _since;
+    bool _told;
     LootContents? _shown, _priced;
     long?[] _values = [];
     Opened? _opened;
@@ -68,6 +71,30 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
     /// <summary>Si e' gia' guardato dentro e non c'e' niente.</summary>
     public bool Empty => _shown is { Items.Count: 0 };
 
+    /// <summary>
+    /// Perche' davanti a un corpo o a una cassa non c'e' l'elenco, per chi gioca; null se c'e' o non e' previsto. <paramref name="far"/>: e' fuori portata.
+    /// </summary>
+    public string? WhyNot(PlayerInterface player, bool far)
+    {
+        if (!settings.QuickLoot) return null;
+        if (far) return "Come closer to see what is inside";
+        if (_holder is null) return _fighting && control.Interaction.AtLoot ? "Quick loot is off in combat" : null;
+        double waited = Stopwatch.GetElapsedTime(_since).TotalSeconds;
+        if (_shown is not null || waited < 1.5) return null;
+
+        bool remote = player.Session is not WorldSession;
+        if (!_told && waited > 3)
+        {
+            _told = true;
+            var snapshot = player.Session.CurrentSnapshot;
+            var views = snapshot.Extras.OfType<LootViews>().FirstOrDefault();
+            control.Log($"loot: no contents for {_holder} after {waited:0.0} s; who {control.Who}, remote {remote}, tick {snapshot.Tick}, "
+                + $"extras {snapshot.Extras.Count}, sent by the server [{string.Join(", ", snapshot.ModExtras.Select(e => $"{e.Key} {e.Payload.Length} bytes"))}], "
+                + $"views {(views is null ? "none" : string.Join(", ", views.All.Select(v => $"{v.Who} at {v.Holder}")))}");
+        }
+        return remote ? "Waiting for the server" : "Its contents can't be read";
+    }
+
     public void Wheel(float steps) => _pick.Wheel(steps, _shown?.Items.Count ?? 0);
 
     /// <summary>La finestra del loot che il gioco aprirebbe adesso e' nostra: resta nascosta.</summary>
@@ -78,10 +105,11 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
     {
         var player = host.Player;
         var self = Controller.Character(player.Session.CurrentSnapshot, control.Who);
+        _fighting = self is { InCombat: true };
         // Nello scontro l'elenco coprirebbe la vista e ruberebbe la rotella.
         if (!settings.QuickLoot || !control.LookLocked || control.Wheel.Open || self is not { Conscious: true, InCombat: false }) holder = null;
 
-        if (!Equals(holder, _holder)) (_holder, _pick, _taken) = (holder, new LootPick(), null);
+        if (!Equals(holder, _holder)) (_holder, _pick, _taken, _since, _told) = (holder, new LootPick(), null, Stopwatch.GetTimestamp(), false);
         watch.Follow(player, control.Who, holder);
         _shown = LootWatch.Of(player.Session.CurrentSnapshot, control.Who, holder);
         if (_shown is not { Items.Count: > 0 } shown) return LootWish.Nothing;

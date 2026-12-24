@@ -2,7 +2,7 @@
 
 A mod for [MeitouClient](https://github.com/VlcekM/MeitouClient) (Kenshi): move your character with WASD, with the camera locked in third person behind them.
 
-> **Version 0.17.3.** Requires MeitouClient >= 0.46.2. Feedback and bug reports are appreciated: open an [issue](https://github.com/Xaynet/MeitouDirectControl/issues).
+> **Version 0.17.5.** Requires MeitouClient >= 0.46.2. Feedback and bug reports are appreciated: open an [issue](https://github.com/Xaynet/MeitouDirectControl/issues).
 
 ## Installation
 
@@ -53,7 +53,7 @@ Selecting another character (portrait or number keys) switches control to them.
 
 - Hostile actions (attacking someone who isn't hostile, stealing, kidnapping, knocking out) are shown in red and are confirmed by holding E for half a second.
 - The value in the quick loot list is for the whole stack and is the game's plain "Sell value": each trader then applies their own prices.
-- Quick loot appears within 3.5 metres, never in combat, and only for downed bodies and unlocked containers. It also works while paused (if the body is too far to reach, the items are taken when the game resumes) and in multiplayer. The game decides space, weight, theft and witnesses.
+- Quick loot appears within 3.5 metres, never in combat, and only for downed bodies and unlocked containers. It also works while paused (if the body is too far to reach, the items are taken when the game resumes) and in multiplayer. The game decides space, weight, theft and witnesses. When the list is missing, a line under the prompt says why.
 
 ### Combat
 

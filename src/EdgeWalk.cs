@@ -14,6 +14,9 @@ static class EdgeWalk
     /// <summary>Passo dei controlli, dislivello massimo in un passo, e strada libera che basta per dire che di li' si passa.</summary>
     const float Step = 2, Rise = 4.5f, Enough = 18, Worth = 3;
 
+    /// <summary>Quanto lontano si guarda in una deviazione: se ne provano fino a dieci a ogni ordine.</summary>
+    const float TurnReach = 120;
+
     /// <summary>Quanto ci si puo' spostare di lato per aggirare un ostacolo, e la strada libera che ci deve essere dopo.</summary>
     const float Aside = 14, Beyond = 16;
 
@@ -51,7 +54,7 @@ static class EdgeWalk
                 int which = k == 0 || !kept ? i : i - 1;
                 if (which < 0 || which >= s_turns.Length) continue;
                 float turn = s_turns[which], angle = k == 0 ? turn * side : -turn * side;
-                var (to, run) = Run(from, Turned(heading, angle), reach, surface);
+                var (to, run) = Run(from, Turned(heading, angle), MathF.Min(reach, TurnReach), surface);
                 float gain = run * MathF.Cos(turn * MathF.PI / 180);
                 // Una deviazione vale solo se porta piu' avanti del bordo: verso un muro di fronte si va dritti fino a toccarlo.
                 if (run >= need && gain > free + Worth) return new(to, angle, false);

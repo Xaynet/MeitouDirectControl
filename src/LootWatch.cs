@@ -38,7 +38,8 @@ sealed class LootWatch
     public void Follow(PlayerInterface player, CharacterId? who, object? holder)
     {
         (CharacterId, object)? wanted = who is { } id && holder is not null ? (id, holder) : null;
-        if (wanted == _asked && (wanted is null || Stopwatch.GetElapsedTime(_askedAt).TotalSeconds < RepeatSeconds)) return;
+        // Equals e non ==: l'id di un corpo e' un oggetto nuovo a ogni lettura del mirino.
+        if (Equals(wanted, _asked) && (wanted is null || Stopwatch.GetElapsedTime(_askedAt).TotalSeconds < RepeatSeconds)) return;
 
         var teller = wanted?.Item1 ?? _asked!.Value.Who;
         (_asked, _askedAt) = (wanted, Stopwatch.GetTimestamp());
@@ -55,7 +56,7 @@ sealed class LootWatch
     }
 
     /// <summary>Il sistema di un mondo nuovo o caricato.</summary>
-    public static ITickSystem ForWorld() => new Reader();
+    public static ITickSystem ForWorld(Action<string> log) => new Reader(log);
 
     /// <summary>Dalla rete si guarda solo con un personaggio proprio.</summary>
     static bool MayLook(World world, LookInto look) =>
@@ -79,7 +80,7 @@ sealed class LootWatch
         public LootViews Read(BinaryReader reader) => LootWire.ReadViews(reader);
     }
 
-    sealed class Reader : IPausedCommandHandler, ISnapshotSource
+    sealed class Reader(Action<string> log) : IPausedCommandHandler, ISnapshotSource
     {
         /// <summary>Dopo questi tick senza sentirlo piu', chi guardava se n'e' andato. Lontano dal doppio della ripetizione anche a gioco accelerato.</summary>
         const long ForgetTicks = 900;
@@ -89,6 +90,8 @@ sealed class LootWatch
 
         readonly SortedDictionary<int, (LookInto Look, long At)> _looks = [];   // per giocatore
         LootViews? _views;
+        int _refusals;
+        LookInto? _refused;
         long _readAt;
 
         public void Inputs(World world, IReadOnlyList<SimCommand> commands)
@@ -124,7 +127,14 @@ sealed class LootWatch
             _readAt = world.Tick;
             var all = new List<LootContents>();
             foreach (var (look, _) in _looks.Values)
+            {
                 if (Read(world, look) is { } contents) all.Add(contents);
+                else if (_refusals < 20 && (_refused?.Who != look.Who || !Equals(_refused.Holder, look.Holder)))
+                {
+                    (_refused, _refusals) = (look, _refusals + 1);
+                    log($"loot: seat {look.Seat} can't see into {look.Holder} with {look.Who}: gone, locked, not lootable or too far");
+                }
+            }
             _views = all.Count > 0 ? new LootViews(all) : null;
         }
 

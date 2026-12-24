@@ -42,7 +42,7 @@ public sealed class DirectControlMod : IMod
         control.Command.SwitchKey = context.AddKeyAction("next-character", "Direct control: next character (X)", _ => { });
 
         context.AddSystem("fight-watch", _ => fights.ForWorld(), SystemAnchor.End);
-        context.AddSystem("loot-watch", _ => LootWatch.ForWorld(), SystemAnchor.End);
+        context.AddSystem("loot-watch", _ => LootWatch.ForWorld(context.Log), SystemAnchor.End);
         context.AddSystem("squad-watch", _ => squad.ForWorld(), SystemAnchor.End);
         LootWatch.Register(context);
         context.AddFrame(control.Frame);

@@ -5,6 +5,13 @@ namespace MeitouDirectControl;
 /// <summary>I calcoli puri di visuale e movimento, senza dipendenze dal gioco.</summary>
 public static class ControlMath
 {
+    /// <summary>
+    /// Se <paramref name="point"/>, il punto guardato, e' a portata di mano di chi sta in <paramref name="feet"/>. Conta la distanza in piano: di un
+    /// animale grosso si guarda il dorso, che sta metri sopra i piedi di chi gli e' accanto.
+    /// </summary>
+    public static bool AtHand(Vector3 point, Vector3 feet, float reach) =>
+        Vector2.Distance(new(point.X, point.Z), new(feet.X, feet.Z)) <= reach && MathF.Abs(point.Y - feet.Y) <= reach * 2;
+
     public const float MinPitch = -0.6f, MaxPitch = 1.35f, MinDistance = 8, MaxDistance = 250;
 
     /// <summary>La direzione a terra dei tasti, rispetto alla visuale (yaw 0 guarda verso -Z, come nel gioco); zero senza tasti.</summary>
@@ -84,8 +91,18 @@ public static class ControlMath
     public static float Zoom(float distance, float notches) =>
         Math.Clamp(distance * MathF.Pow(0.87f, notches), MinDistance, MaxDistance);
 
-    /// <summary>Quanto avanti mettere il punto da raggiungere: abbastanza da non frenare prima dell'ordine successivo.</summary>
-    public static float LookAhead(float speed) => Math.Clamp(speed * 0.6f, 18, 60);
+    /// <summary>
+    /// Quanto avanti mettere il punto da raggiungere: abbastanza da non frenare prima dell'ordine successivo. <paramref name="lag"/>: secondi di
+    /// gioco che passano prima che l'ordine successivo arrivi, in cui il personaggio ha gia' fatto altra strada.
+    /// </summary>
+    public static float LookAhead(float speed, float lag) => Math.Clamp(speed * 0.6f, 18, 60) + Math.Clamp(speed * lag, 0, 240);
+
+    /// <summary>
+    /// I secondi di gioco tra la posizione che si vede e l'arrivo di un ordine dato adesso: i tick gia' arrivati ma non ancora mostrati, piu'
+    /// andata e ritorno e l'attesa dell'ordine dopo, che col tempo accelerato valgono di piu'.
+    /// </summary>
+    public static float OrderLag(long ticksBehind, double? roundTrip, double timeScale) =>
+        Math.Max(ticksBehind, 0) / 30f + (float)(((roundTrip ?? 0) + (roundTrip is null ? 0.05 : 0.15)) * Math.Max(timeScale, 0));
 
     /// <summary>Passo con cui si segue un pavimento, e dislivello massimo in un passo: oltre e' un muro o un vuoto, non una scala.</summary>
     const float FloorStep = 2, FloorRise = 4.5f;

@@ -35,7 +35,39 @@ Check("la svolta prende la via breve", ControlMath.EaseAngle(3.0f, -3.0f, 5, 0.0
 float once = ControlMath.EaseAngle(0, 1, 10, 0.1f), twice = ControlMath.EaseAngle(ControlMath.EaseAngle(0, 1, 10, 0.05f), 1, 10, 0.05f);
 Check("stessa svolta a 10 e 20 fps", Near(once, twice));
 Check("lo zoom resta nei limiti", ControlMath.Zoom(38, 100) == ControlMath.MinDistance && ControlMath.Zoom(38, -100) == ControlMath.MaxDistance);
-Check("il punto davanti resta nei limiti", ControlMath.LookAhead(0) == 18 && ControlMath.LookAhead(1000) == 60);
+Check("il punto davanti resta nei limiti", ControlMath.LookAhead(0, 0) == 18 && ControlMath.LookAhead(1000, 0) == 60
+    && ControlMath.LookAhead(1000, 10) == 300);
+
+// Chi cammina verso il punto davanti, con gli ordini che arrivano in ritardo, come fa il gioco: frena a 240 u/s2 per fermarsi sulla meta.
+static float Walked(float top, double? ping, double scale, Func<float, float, float> reach)
+{
+    const float dt = 1 / 30f;
+    float at = 0, v = 0, goal = 0, lag = ControlMath.OrderLag(0, ping, scale);
+    int delay = (int)Math.Ceiling((ping ?? 0) * scale * 30), every = Math.Max(3, (int)Math.Ceiling(0.05 * scale * 30));
+    var seen = new List<float>();
+    var due = new Queue<(int Tick, float Goal)>();
+    for (int t = 0; t < 600; t++)
+    {
+        seen.Add(at);
+        // La posizione mostrata ha gia' meta' del ritardo, l'ordine ci mette l'altra meta'.
+        if (t % every == 0) due.Enqueue((t + delay - delay / 2, seen[Math.Max(t - delay / 2, 0)] + reach(top, lag)));
+        while (due.Count > 0 && due.Peek().Tick <= t) goal = due.Dequeue().Goal;
+        float left = goal - at, step = 240 * dt;
+        float want = left <= 0 ? 0 : MathF.Min(top, -step + MathF.Sqrt(step * step + 2 * 240 * left));
+        v = MathF.Abs(want - v) <= step ? want : v + MathF.Sign(want - v) * step;
+        at += v * dt;
+    }
+    return at / (top * 20);
+}
+bool keeps = true;
+foreach (float top in new[] { 60f, 100, 150 })
+    foreach (double? ping in new double?[] { null, 0.03, 0.08, 0.15 })
+        foreach (double scale in new double[] { 1, 2, 5 })
+            keeps &= Walked(top, ping, scale, ControlMath.LookAhead) > 0.95f;
+Check("si tiene il passo di chi clicca anche in rete e col tempo accelerato", keeps);
+float slow = Walked(100, 0.08, 5, (v, _) => ControlMath.LookAhead(v, 0));
+Console.WriteLine($"     prima, ping 80 ms a x5: {slow:P0} della velocita'; adesso {Walked(100, 0.08, 5, ControlMath.LookAhead):P0}");
+Check("senza contare il ritardo si restava indietro", slow < 0.9f);
 
 // Una casa: piano terra a 0, rampa da x=10 a x=30 che sale di 20, primo piano a 20 da x=30 a x=50, poi il muro; sotto la rampa si cammina.
 float? House(Vector3 p)
@@ -312,6 +344,11 @@ Check("finito il giro si ricomincia", round.Next([3, 1, 2], 3, 3) == 1);
 Check("dopo una pausa si riparte dal migliore", round.Next([2, 1, 3], 1, 20) == 2);
 Check("un solo nemico gia' attaccato: nessun altro", new TargetCycle<int>().Next([7], 7, 0) is null);
 Check("nessun nemico", new TargetCycle<int>().Next([], null, 0) is null);
+
+// La portata del loot veloce.
+Check("il dorso di un animale grosso e' a portata di chi gli sta accanto", ControlMath.AtHand(new(12, 45, 5), Vector3.Zero, 35));
+Check("quattro metri in piano sono troppi", !ControlMath.AtHand(new(40, 0, 0), Vector3.Zero, 35));
+Check("il piano di sopra non e' a portata", !ControlMath.AtHand(new(5, 80, 0), Vector3.Zero, 35));
 
 // Dopo una presa si aspetta l'elenco nuovo.
 Check("in locale basta una lettura successiva", LootPick.Settled(false, true, true, 0) && !LootPick.Settled(false, true, false, 0));

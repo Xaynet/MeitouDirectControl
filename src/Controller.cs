@@ -134,6 +134,8 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
         }
     }
 
+    public void Log(string line) => context.Log(line);
+
     /// <summary>
     /// Lascia al personaggio l'ordine appena dato: i tasti di movimento gia' premuti non lo annullano, serve lasciarli e premerli di nuovo.
     /// </summary>
@@ -282,14 +284,17 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
         if (tick == _edgeTick) return;   // fermo contro un bordo: si riprova una volta a tick, non a fotogramma
 
         var from = c.Position;
-        float ahead = ControlMath.LookAhead(Speed(frame, c));
+        float lag = ControlMath.OrderLag(tick - frame.Snapshot.Tick, _host.Session.RoundTripSeconds, frame.Speed), speed = Speed(frame, c);
+        // Con un ritardo si conta la velocita' che avra', non quella che si vede: da fermi il primo punto sarebbe raggiunto prima del secondo ordine.
+        if (lag > 0.2f) speed = MathF.Max(speed, c.Hud?.Skill?.Athletics is { TotalSpeed: > 0 } legs ? legs.TotalSpeed : 100);
+        float ahead = ControlMath.LookAhead(speed, lag), inside = MathF.Min(ahead, IndoorReach + speed * lag);
         var to = new Vector3(from.X + heading.X * ahead, from.Y, from.Z + heading.Y * ahead);
-        if (Indoors(from, heading, MathF.Min(ahead, IndoorReach)) is { } step)
+        if (Indoors(from, heading, inside) is { } step)
         {
             // Contro un muro, o sull'orlo di un vuoto: si scivola di lato, o si resta li' invece di cercare un'altra strada.
             if (Vector3.Distance(step, from) < 1)
             {
-                if (AlongEdge(from, heading, MathF.Min(ahead, IndoorReach), tick) is not { Blocked: false } way)
+                if (AlongEdge(from, heading, inside, tick) is not { Blocked: false } way)
                 {
                     Stand(tick);
                     return;
@@ -601,7 +606,8 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
     {
         if (Character(frame.PreviousSnapshot, c.Id) is not { } before) return 0;
         var step = c.Position - before.Position;
-        return new Vector2(step.X, step.Z).Length() * 30;
+        // In rete tra le due posizioni passano piu' tick.
+        return new Vector2(step.X, step.Z).Length() * 30 / Math.Max(frame.Snapshot.Tick - frame.PreviousSnapshot.Tick, 1);
     }
 
     float Axis(InputAction plus, InputAction minus) => (Held(plus) ? 1 : 0) - (Held(minus) ? 1 : 0);
