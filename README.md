@@ -2,7 +2,7 @@
 
 A mod for [MeitouClient](https://github.com/VlcekM/MeitouClient) (Kenshi): move your character with WASD, with the camera locked in third person behind them.
 
-> **Version 0.17.5.** Requires MeitouClient >= 0.46.2. Feedback and bug reports are appreciated: open an [issue](https://github.com/Xaynet/MeitouDirectControl/issues).
+> **Version 0.17.6.** Requires MeitouClient >= 0.46.2. Feedback and bug reports are appreciated: open an [issue](https://github.com/Xaynet/MeitouDirectControl/issues).
 
 ## Installation
 
@@ -58,6 +58,7 @@ Selecting another character (portrait or number keys) switches control to them.
 ### Combat
 
 - Combat is still Kenshi's automatic combat.
+- When your character is playing dead, press E to get up. The movement keys don't do it, so you never stand up among enemies by accident.
 - While you attack, the target's name and distance appear at the top, and the target gets a red arrow and outline.
 - Red arrows around the crosshair show attackers who are off screen: at the top if they are ahead, at the bottom if behind, larger when close.
 - The staying power bar shows how close a character is to going down. It follows the vital part (head, chest, stomach) or the blood level nearest to the knock-out threshold, not the average of the wounds. The figure beside it, shown when they are hurt, tells you where.

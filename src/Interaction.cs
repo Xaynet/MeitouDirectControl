@@ -93,6 +93,18 @@ sealed class Interaction(Controller control, Settings settings, FightWatch fight
 
         if (fell && control.LookLocked && !control.Wheel.Open)
         {
+            if (PlayingDead(player) is { } lying)
+            {
+                // Nel gioco si rialza con un ordine qualunque: questo lo lascia dov'e'. Non coi tasti di movimento, che si tengono premuti
+                // anche cadendo e lo farebbero alzare in mezzo ai nemici.
+                // Il gioco fa rialzare solo chi e' selezionato.
+                if (!frame.Selected.Contains(lying.Id)) player.Say(new SelectCommand([lying.Id]) { Tick = player.Session.CommandTick });
+                player.Say(new MoveOrder([lying.Id], lying.Position)
+                {
+                    Tick = player.Session.CommandTick, Points = new Dictionary<CharacterId, Vector3> { [lying.Id] = lying.Position },
+                });
+                return;
+            }
             _aimAt = 0;
             if (Look(player) is not { InReach: true } aim) return;
             control.YieldToOrder();
@@ -113,6 +125,11 @@ sealed class Interaction(Controller control, Settings settings, FightWatch fight
             player.MouseUp(MouseButton.Right, player.Mouse, shift: false);
         }
     }
+
+    /// <summary>Chi si controlla, se si finge morto: e' sveglio e puo' rialzarsi, chi e' svenuto no.</summary>
+    CharacterSnapshot? PlayingDead(PlayerInterface player) =>
+        Controller.Character(player.Session.CurrentSnapshot, control.Who) is { Body: { PlayingDead: true, Dead: false }, CarriedBy.IsNone: true } self
+            ? self : null;
 
     #region Lista delle azioni
 
@@ -351,6 +368,16 @@ sealed class Interaction(Controller control, Settings settings, FightWatch fight
         if (control.Wheel.Open) return;
         if (settings.EdgeNotice && control.Blocked is var blocked and not BlockReason.None)
             Text(controls, "blocked", blocked == BlockReason.Steep ? "Too steep" : "Blocked", centre.X, centre.Y - 46 * s, s, s_ink with { W = 0.75f });
+        if (PlayingDead(player) is not null)
+        {
+            if (settings.Prompts)
+            {
+                Text(controls, "name", "Playing dead", centre.X, centre.Y + 26 * s, s * 1.25f, s_ink);
+                Text(controls, "verb", $"[{KeyName(host)}]  Get up", centre.X, centre.Y + 52 * s, s, s_ink);
+            }
+            control.Command.Draw(controls, player, centre.X, centre.Y + 76 * s, s, named: true);
+            return;
+        }
         var aim = Look(player);
         if (settings.Crosshair) Crosshair(controls, centre, s, aim);
         if (!settings.Prompts || aim is not { InReach: true })
