@@ -14,6 +14,7 @@
     <Compile Include="../src/LiveCamera.cs" />
     <Compile Include="../src/WheelPick.cs" />
     <Compile Include="../src/LootPick.cs" />
+    <Compile Include="../src/LootWire.cs" />
     <Compile Include="../src/TapHold.cs" />
     <Compile Include="../src/IdleNotice.cs" />
     <Compile Include="../src/EdgeWalk.cs" />

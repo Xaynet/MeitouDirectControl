@@ -21,16 +21,16 @@ namespace MeitouDirectControl;
 /// </summary>
 sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
 {
-    /// <summary>Quanto si aspetta che il personaggio arrivi al corpo, e che il gioco risponda a una presa.</summary>
-    const double WalkSeconds = 5, AnswerSeconds = 1;
+    /// <summary>Quanto si aspetta che il personaggio arrivi al corpo; in pausa il tempo non passa.</summary>
+    const double WalkSeconds = 5;
 
     /// <summary>Un corpo aperto nel mondo per noi: la sua finestra non si deve vedere.</summary>
     sealed class Opened(CharacterId body, List<InventoryItemToken> wanted)
     {
         public readonly CharacterId Body = body;
         public readonly List<InventoryItemToken> Wanted = wanted;
-        public readonly long Since = Stopwatch.GetTimestamp();
-        public bool Open, Closing;
+        public double Waited, Paused;
+        public bool Open, Closing, Told;
     }
 
     static readonly Vector4 s_money = new(0.98f, 0.78f, 0.35f, 1);
@@ -40,7 +40,7 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
     LootContents? _shown, _priced;
     long?[] _values = [];
     Opened? _opened;
-    (long Tick, long At)? _taken;
+    (long Tick, long At, IReadOnlyList<LootItem> Items)? _taken;
 
     public ModKeyAction? AllKey { get; set; }
 
@@ -78,12 +78,12 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
     {
         var player = host.Player;
         var self = Controller.Character(player.Session.CurrentSnapshot, control.Who);
-        // Nello scontro l'elenco coprirebbe la vista e ruberebbe la rotella; in pausa il mondo non risponde.
-        if (!settings.QuickLoot || !control.LookLocked || control.Wheel.Open || frame.Paused || self is not { Conscious: true, InCombat: false }) holder = null;
+        // Nello scontro l'elenco coprirebbe la vista e ruberebbe la rotella.
+        if (!settings.QuickLoot || !control.LookLocked || control.Wheel.Open || self is not { Conscious: true, InCombat: false }) holder = null;
 
         if (!Equals(holder, _holder)) (_holder, _pick, _taken) = (holder, new LootPick(), null);
-        watch.Follow(control.Who, holder);
-        _shown = watch.Of(holder);
+        watch.Follow(player, control.Who, holder);
+        _shown = LootWatch.Of(player.Session.CurrentSnapshot, control.Who, holder);
         if (_shown is not { Items.Count: > 0 } shown) return LootWish.Nothing;
 
         _pick.Fit(shown.Items.Count);
@@ -92,8 +92,8 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
         if (wish == LootWish.Window) OpenWindow(player, self!.Id, shown.Holder);
         if (wish is not (LootWish.Take or LootWish.TakeAll)) return wish;
 
-        // Finche' l'elenco non e' quello di dopo l'ultima presa, gli stessi posti possono essere di altri oggetti.
-        if (_taken is { } taken && shown.Tick <= taken.Tick && Stopwatch.GetElapsedTime(taken.At).TotalSeconds < AnswerSeconds) return LootWish.Nothing;
+        if (_taken is { } taken && !LootPick.Settled(!taken.Items.Select(i => i.Token).SequenceEqual(shown.Items.Select(i => i.Token)),
+            player.Session is WorldSession, shown.Tick > taken.Tick, Stopwatch.GetElapsedTime(taken.At).TotalSeconds)) return LootWish.Nothing;
         var tokens = wish == LootWish.Take ? [shown.Items[_pick.Selected].Token] : shown.Items.Where(i => !i.Worn).Select(i => i.Token).ToList();
         if (tokens.Count == 0) frame.Notify("Only worn gear is left: take it one by one");
         else Take(player, self!.Id, shown.Holder, tokens);
@@ -118,7 +118,7 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
         long tick = player.Session.CommandTick;
         if (holder is string container)
         {
-            _taken = (tick, Stopwatch.GetTimestamp());
+            _taken = (tick, Stopwatch.GetTimestamp(), _shown!.Items);
             // Dall'ultimo: togliere un oggetto sposta quelli che lo seguono.
             foreach (var token in tokens.OrderByDescending(t => t.Index)) player.Say(new TakeFromMachine(self, container, -1, token.Index) { Tick = tick });
         }
@@ -127,6 +127,12 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
             if (_opened is { Open: true, Closing: false } opened && opened.Body == body)
             {
                 Take(player, tokens);
+                return;
+            }
+            // Gia' in cammino verso questo corpo: si aggiunge a cio' che prendera' all'arrivo.
+            if (_opened is { Open: false } coming && coming.Body == body)
+            {
+                coming.Wanted.AddRange(tokens.Except(coming.Wanted));
                 return;
             }
             control.YieldToOrder();
@@ -138,22 +144,34 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
     void Take(PlayerInterface player, List<InventoryItemToken> tokens)
     {
         long tick = player.Session.CommandTick;
-        _taken = (tick, Stopwatch.GetTimestamp());
+        _taken = (tick, Stopwatch.GetTimestamp(), _shown?.Items ?? []);
         foreach (var token in tokens) player.Say(new TakeLootItem(token) { Tick = tick });
     }
 
     /// <summary>Il corpo aperto: appena il personaggio ci arriva prende cio' che si e' chiesto, e si richiude quando si guarda altrove.</summary>
-    public void Tend(PlayerInterface player)
+    public void Tend(ModFrame frame, PlayerInterface player, float dt)
     {
         if (_opened is not { } opened) return;
 
+        if (frame.Paused) opened.Paused += dt;
+        else opened.Waited += dt;
+
         bool open = player.Session.CurrentSnapshot.OpenLoot == opened.Body;
-        if (opened.Open && !open || !opened.Open && !open && Stopwatch.GetElapsedTime(opened.Since).TotalSeconds > WalkSeconds)
+        if (opened.Open && !open || !opened.Open && !open && opened.Waited > WalkSeconds)
         {
             _opened = null;
             return;
         }
-        if (!open) return;
+        if (!open)
+        {
+            // Accanto al corpo si prende anche in pausa; da piu' lontano il personaggio deve prima arrivarci.
+            if (opened is { Paused: > 0.5, Told: false } && frame.Paused)
+            {
+                opened.Told = true;
+                frame.Notify("Too far to take it while paused: it will be taken when the game resumes");
+            }
+            return;
+        }
 
         opened.Open = true;
         if (opened.Wanted.Count > 0)

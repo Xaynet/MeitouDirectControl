@@ -68,7 +68,7 @@ sealed class Interaction(Controller control, Settings settings, FightWatch fight
         float dt = _frameAt == 0 ? 0 : (float)Math.Min(Stopwatch.GetElapsedTime(_frameAt).TotalSeconds, 0.1);
         _frameAt = Stopwatch.GetTimestamp();
 
-        control.Loot.Tend(player);
+        control.Loot.Tend(frame, player, dt);
         if (_list is not null)
         {
             StepList(host, down, dt);

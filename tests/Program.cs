@@ -1,4 +1,5 @@
 using System.Numerics;
+using Meitou.Simulation;
 using MeitouDirectControl;
 
 int failed = 0;
@@ -311,6 +312,36 @@ Check("finito il giro si ricomincia", round.Next([3, 1, 2], 3, 3) == 1);
 Check("dopo una pausa si riparte dal migliore", round.Next([2, 1, 3], 1, 20) == 2);
 Check("un solo nemico gia' attaccato: nessun altro", new TargetCycle<int>().Next([7], 7, 0) is null);
 Check("nessun nemico", new TargetCycle<int>().Next([], null, 0) is null);
+
+// Dopo una presa si aspetta l'elenco nuovo.
+Check("in locale basta una lettura successiva", LootPick.Settled(false, true, true, 0) && !LootPick.Settled(false, true, false, 0));
+Check("dalla rete serve un elenco cambiato", !LootPick.Settled(false, false, true, 0.5) && LootPick.Settled(true, false, false, 0));
+Check("una presa senza effetto non blocca per sempre", LootPick.Settled(false, false, false, 1));
+
+// Il loot di due giocatori va e torna uguale.
+T Wire<T>(Action<BinaryWriter> write, Func<BinaryReader, T> read)
+{
+    using var stream = new MemoryStream();
+    using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, true)) write(writer);
+    stream.Position = 0;
+    using var reader = new BinaryReader(stream);
+    var back = read(reader);
+    Check("letto fino all'ultimo byte", stream.Position == stream.Length);
+    return back;
+}
+var sword = new InventoryItemView(3, "rec-1", "Sciabola è", "hip", 1, 2, 6, 1, 1, 4.5f, 60)
+{
+    Material = "mat", Colour = "col", DyeEnabled = false, Company = "comp", ModTag = "mt", Tags = "tg", Level = 7, Charges = 1.5f, MaxCharges = 9, Unique = true, BagItems = 4,
+};
+var bread = new InventoryItemView(0, "rec-2", "Pane", "main", 0, 0, 1, 1, 12, 0.5f, 0);
+var sent = new LootViews([
+    new(new(4, 2), new CharacterId(9, 1), 0, true, [new(sword, true, 0.25f), new(bread, false, null)]),
+    new(new(5, 1), "box:12", 0, false, []),
+]);
+var got = Wire(w => LootWire.Write(w, sent), LootWire.ReadViews);
+Check("il loot arriva uguale", got.All.Count == 2 && got.All.Zip(sent.All).All(p => p.First.Who == p.Second.Who && p.First.Holder.Equals(p.Second.Holder)
+    && p.First.Theft == p.Second.Theft && p.First.Items.SequenceEqual(p.Second.Items)));
+Check("si puo' smettere di guardare", Wire(w => LootWire.WriteHolder(w, null), LootWire.ReadHolder) is null);
 
 Console.WriteLine(failed == 0 ? "tutto a posto" : $"{failed} falliti");
 return failed;

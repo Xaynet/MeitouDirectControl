@@ -18,6 +18,15 @@ sealed class LootPick
     /// <summary>I soldi come li scrive il gioco.</summary>
     public static string Money(long cats) => "c." + cats.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
 
+    /// <summary>
+    /// L'elenco e' gia' quello di dopo l'ultima presa. Prima no: gli stessi posti possono essere di altri oggetti. Un elenco
+    /// letto dopo (<paramref name="later"/>) basta solo nel mondo di questo gioco (<paramref name="local"/>): dalla rete la presa puo' essere ancora in viaggio.
+    /// </summary>
+    public static bool Settled(bool changed, bool local, bool later, double seconds) => changed || local && later || seconds >= AnswerSeconds;
+
+    /// <summary>Quanto si aspetta che il gioco risponda a una presa, che puo' anche non cambiare niente.</summary>
+    const double AnswerSeconds = 1;
+
     enum Button { None, One, All, Window }
 
     Button _button;
