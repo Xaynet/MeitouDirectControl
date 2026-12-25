@@ -2,7 +2,7 @@
 
 A mod for [MeitouClient](https://github.com/VlcekM/MeitouClient) (Kenshi): move your character with WASD, with the camera locked in third person behind them.
 
-> **Version 0.17.8.** Requires MeitouClient >= 0.46.2. Feedback and bug reports are appreciated: open an [issue](https://github.com/Xaynet/MeitouDirectControl/issues).
+> **Version 0.17.9.** Requires MeitouClient >= 0.46.2. Feedback and bug reports are appreciated: open an [issue](https://github.com/Xaynet/MeitouDirectControl/issues).
 
 ## Installation
 
@@ -45,7 +45,7 @@ Selecting another character (portrait or number keys) switches control to them.
 
 ### Movement and camera
 
-- Kenshi does not let anyone walk on slopes above 40 degrees, even where they look passable. Where the ground ends, the character follows the edge or stops, and the screen says "Too steep" or "Blocked". Both can be turned off in the options.
+- Kenshi does not let anyone walk on slopes above 40 degrees, even where they look passable. Where the ground ends, the character follows the edge or stops, and the screen says "Too steep" or "Blocked". Both can be turned off in the options. If a narrow path leads up or down the slope in the direction you are pressing, the character takes it, using the game's own pathfinding.
 - Moving cancels the current order, including an attack. After pressing E, release the movement keys and press them again to take control back.
 - The camera reacts: it pulls back and rises in a fight, lowers when sneaking, moves closer indoors, widens the view when running, and shakes when you are hit. The mouse wheel takes priority until the situation changes. Each effect can be turned off on the Mods page.
 
@@ -61,7 +61,7 @@ Selecting another character (portrait or number keys) switches control to them.
 - When your character is playing dead, press E to get up. The movement keys don't do it, so you never stand up among enemies by accident. Until then you can still use the wheel: Heal treats your own wounds without getting up, and orders to companions and the menus work as usual.
 - While you attack, the target's name and distance appear at the top, and the target gets a red arrow and outline.
 - Red arrows around the crosshair show attackers who are off screen: at the top if they are ahead, at the bottom if behind, larger when close.
-- The staying power bar shows how close a character is to going down. It follows the vital part (head, chest, stomach) or the blood level nearest to the knock-out threshold, not the average of the wounds. The figure beside it, shown when they are hurt, tells you where.
+- The staying power bar shows how close a character is to going down. It follows the vital part (head, chest, stomach) or the blood level nearest to the knock-out threshold, not the average of the wounds. The figure beside it, shown when they are hurt, tells you where. Your own bar appears only with the clean interface: otherwise the game's panels already show your health.
 
 ### Companions
 

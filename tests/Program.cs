@@ -411,5 +411,65 @@ Check("chi e' gia' fuori lo decide il gioco", ControlMath.StopAtHole(new(17, 0, 
 Check("in una stanza non si aggira niente da soli", EdgeWalk.Find(new(12, 0, 24), Vector2.UnitX, 30, 1, Shop, around: false) is { Blocked: true }
     && EdgeWalk.Find(new(12, 0, 24), Vector2.UnitX, 30, 1, Shop) is { Blocked: false });
 
+// Un sentiero largo 1,6 a zigzag su un pendio che altrove non si cammina: il gioco ci passa, i passi dritti no.
+Vector3[] zigzag = [new(0, 0, 0), new(8, 4, 3), new(18, 9, 12), new(30, 15, 9), new(38, 19, -4), new(52, 26, -8), new(66, 33, 2), new(90, 45, 2)];
+float Hill(float x, float z) => x * 0.5f;
+float? Track(Vector3 p)
+{
+    if (p.X is < 0 or > 66) return Hill(p.X, p.Z);   // sotto e sopra il pendio si cammina dappertutto
+    for (int i = 0; i + 1 < zigzag.Length; i++)
+    {
+        Vector2 a = new(zigzag[i].X, zigzag[i].Z), way = new Vector2(zigzag[i + 1].X, zigzag[i + 1].Z) - a, me = new(p.X, p.Z);
+        if (Vector2.Distance(me, a + way * Math.Clamp(Vector2.Dot(me - a, way) / way.LengthSquared(), 0, 1)) < 0.8f) return Hill(p.X, p.Z);
+    }
+    return null;
+}
+IReadOnlyList<Vector3>? Climb(Vector3 a, Vector3 b) => b.X <= 66 ? null : [a, .. zigzag.Where(p => p.X > a.X && p.X < 67), b];
+Vector3 Push(bool trails)
+{
+    var trail = new Trail();
+    var at = new Vector3(-1, -0.5f, 0);
+    for (long tick = 0; tick < 600 && at.X < 80; tick += 3)
+    {
+        if (trail.Next(at, Vector2.UnitX, 20, tick) is not { } to)
+        {
+            var way = EdgeWalk.Find(at, Vector2.UnitX, 40, 0, Track)!.Value;
+            if (trails && (way.Blocked || MathF.Abs(way.Turn) > 30 || Vector3.Distance(way.To, at) < 18))
+            {
+                var here = at;
+                var goals = TrailWalk.Goals(here, Vector2.UnitX, Hill, Track);
+                trail.Ask(Vector2.UnitX, tick, () => TrailWalk.Choose(here, Vector2.UnitX, goals, Climb));
+                Thread.Sleep(5);
+            }
+            if (way.Blocked) continue;
+            to = way.To;
+        }
+        // Il gioco cammina lungo la sua strada: qui lungo lo zigzag, tre unita' a ordine.
+        var step = TrailWalk.Along([.. zigzag.Prepend(new(-5, -2.5f, 0))], at, 3) ?? to;
+        at = to.X > step.X ? step : to;
+    }
+    return at;
+}
+Check("un sentiero stretto si imbocca e si sale fino in cima", Push(true).X >= 66);
+Check("senza la strada del gioco ci si fermerebbe a meta'", Push(false).X < 66);
+Check("su un pendio si cerca, in piano no", TrailWalk.OnSlope(new(10, 5, 0), Vector2.UnitX, Hill) && TrailWalk.OnSlope(new(10, 5, 0), Vector2.UnitY, Hill)
+    && !TrailWalk.OnSlope(default, Vector2.UnitX, (_, _) => 0) && !TrailWalk.OnSlope(new(10, 20, 0), Vector2.UnitX, Hill));
+Check("un giro largo non si prende", TrailWalk.Choose(default, Vector2.UnitX, [new(50, 0, 0)], (a, b) => [a, new(25, 0, 60), b]) is null);
+Check("nemmeno uno che torna indietro", TrailWalk.Choose(default, Vector2.UnitX, [new(50, 0, 0)], (a, b) => [a, new(-12, 0, 0), b]) is null);
+Check("ne' uno che non arriva", TrailWalk.Choose(default, Vector2.UnitX, [new(50, 0, 0)], (a, b) => [a, new(30, 0, 0)]) is null);
+Check("uno buono si'", TrailWalk.Choose(default, Vector2.UnitX, [new(50, 0, 0)], (a, b) => [a, new(20, 0, 14), b]) is { Count: 3 });
+Check("lontani dalla strada la si lascia", TrailWalk.Along(zigzag, new(30, 15, 25), 20) is null && TrailWalk.Along(zigzag, new(89, 45, 2), 20) is null);
+{
+    var trail = new Trail();
+    trail.Ask(Vector2.UnitX, 0, () => zigzag);
+    Thread.Sleep(50);
+    Check("la strada trovata si segue", trail.Next(default, Vector2.UnitX, 20, 3) is { X: > 14 });
+    Check("girandosi la si lascia", trail.Next(default, Vector2.UnitY, 20, 6) is null && trail.Next(default, Vector2.UnitX, 20, 9) is null);
+    trail.Ask(Vector2.UnitX, 10, () => throw new InvalidOperationException());
+    Thread.Sleep(50);
+    Check("una ricerca fallita non ferma niente", trail.Next(default, Vector2.UnitX, 20, 12) is null && !trail.Free(Vector2.UnitX, 13)
+        && trail.Free(Vector2.UnitX, 40) && trail.Free(Vector2.UnitY, 13));
+}
+
 Console.WriteLine(failed == 0 ? "tutto a posto" : $"{failed} falliti");
 return failed;

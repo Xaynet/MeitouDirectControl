@@ -71,16 +71,13 @@ public sealed class Settings
     [Setting("Target condition", Hint = "How close the enemy is to going down. When off, the wound figure stays.", SubGroup = "Health")]
     public bool FoeHold { get; set; } = true;
 
-    [Setting("Your condition", Hint = "A thin bar at the bottom centre, only when you are hurt or fighting.", SubGroup = "Health")]
+    [Setting("Your condition", Hint = "With the clean interface: a thin bar at the bottom centre, only when you are hurt or fighting. Otherwise the game's own panels show it.", SubGroup = "Health")]
     public bool OwnHealth { get; set; } = true;
 
     [Setting("Your wound figure", Hint = "Also the wound figure next to the bar; the game's medical panel shows the same.", SubGroup = "Health")]
     public bool OwnBody { get; set; }
 
     [Setting("Your bar's height", Hint = "Percentage from the top.", Min = 5, Max = 95, Step = 1, SubGroup = "Health")]
-    public int OwnBarHeight { get; set; } = 84;
-
-    [Setting("Height with the clean interface", Hint = "Where your bar sits when the game's panels are hidden.", Min = 5, Max = 95, Step = 1, SubGroup = "Health")]
     public int CleanBarHeight { get; set; } = 93;
 
     [Setting("Size", Hint = "Size of bars, labels and figures, as a percentage.", Min = 60, Max = 160, Step = 10, SubGroup = "Health")]

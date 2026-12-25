@@ -50,6 +50,9 @@ static class Patches
             prefix: new HarmonyMethod(typeof(Patches), nameof(BeforeSyncLootScreen)));
         harmony.Patch(AccessTools.DeclaredMethod(typeof(PlayerInterface), nameof(PlayerInterface.MouseDown)),
             prefix: new HarmonyMethod(typeof(Patches), nameof(BeforeMouseDown)));
+        // Nelle versioni recenti, con visuale e comandi sullo stesso tasto, il clic destro passa prima di qui. Il metodo prima non c'era.
+        if (AccessTools.DeclaredMethod(typeof(HostInput), "SharedPointerDown") is { } shared)
+            harmony.Patch(shared, prefix: new HarmonyMethod(typeof(Patches), nameof(BeforeSharedPointerDown)));
         harmony.Patch(AccessTools.DeclaredMethod(typeof(PlayerInterface), nameof(PlayerInterface.BindUi)),
             postfix: new HarmonyMethod(typeof(Patches), nameof(AfterBindUi)));
         harmony.Patch(AccessTools.DeclaredMethod(typeof(PlayerInterface), nameof(PlayerInterface.FaithfulBannerStartY)),
@@ -179,6 +182,14 @@ static class Patches
         if (!s_control.Interaction.ListOpen && !s_control.Wheel.Open) return true;
         if (button == MouseButton.Right && !s_control.Interaction.CloseList()) s_control.Wheel.Close();
         __result = true;
+        return false;
+    }
+
+    /// <summary>Con la lista o la ruota aperta anche quel clic segue la strada normale, che la chiude.</summary>
+    static bool BeforeSharedPointerDown(ref bool __result)
+    {
+        if (!s_control.Interaction.ListOpen && !s_control.Wheel.Open) return true;
+        __result = false;
         return false;
     }
 

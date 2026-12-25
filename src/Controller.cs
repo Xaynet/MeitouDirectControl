@@ -46,6 +46,7 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
     CameraMood _mood;
     FightWatch.Blow? _felt;
     readonly BlockNotice _edge = new();
+    readonly Trail _trail = new();
     int _edgeSide;
     long _edgeTick = long.MinValue, _turnTick;
 
@@ -278,6 +279,7 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
             if (_moving) Halt(context.Enqueue);
             if (!c.Conscious) _autorun = false;   // rialzandosi non si riparte da soli
             _edge.Update(BlockReason.None, 0);
+            _trail.Drop();
             return;
         }
         if (frame.Paused) return;
@@ -297,6 +299,7 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
         var to = new Vector3(from.X + heading.X * ahead, from.Y, from.Z + heading.Y * ahead);
         if (Indoors(from, heading, inside) is { } step)
         {
+            _trail.Drop();
             // Contro un muro, o sull'orlo di un vuoto: si scivola di lato, o si resta li' invece di cercare un'altra strada.
             if (Vector3.Distance(step, from) < 1.5f)
             {
@@ -310,8 +313,15 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
             else _edge.Update(BlockReason.None, tick);
             to = step;
         }
+        else if (_trail.Next(from, heading, ahead, tick) is { } trail)
+        {
+            _edge.Update(BlockReason.None, tick);
+            to = trail with { Y = _host.Session.Walkability.TryStand(trail.X, trail.Z, trail.Y, out float y) ? y : trail.Y };
+        }
         else if (AlongEdge(from, heading, ahead, tick) is { } way)
         {
+            // Una deviazione piccola basta da se'; per il resto su un pendio puo' esserci un passaggio che da qui non si vede.
+            if (way.Blocked || MathF.Abs(way.Turn) > 30 || Vector3.Distance(way.To, from) < 18) SeekTrail(from, heading, tick);
             if (way.Blocked)
             {
                 Stand(tick);
@@ -328,6 +338,17 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
 
         context.Enqueue(new MoveOrder([c.Id], to) { Tick = tick, Points = new Dictionary<CharacterId, Vector3> { [c.Id] = to } });
         (_moving, _sent, _sentTick) = (true, heading, tick);
+    }
+
+    /// <summary>Cerca con i percorsi del gioco un passaggio che da qui salga o scenda il pendio: la risposta arriva entro qualche tick.</summary>
+    void SeekTrail(Vector3 from, Vector2 heading, long tick)
+    {
+        var walk = _host!.Session.Walkability;
+        if (!settings.SlideAlongEdges || walk.AwaitsMesh(from.X, from.Z) || !TrailWalk.OnSlope(from, heading, walk.TerrainHeight)) return;
+        if (!_trail.Free(heading, tick)) return;
+        var goals = TrailWalk.Goals(from, heading, walk.TerrainHeight, p => walk.TryStand(p.X, p.Z, p.Y, out float y) ? y : null);
+        _trail.Ask(heading, tick, () => TrailWalk.Choose(from, heading, goals,
+            (a, b) => walk.FindPath(a, b) is { Found: true, IsProvisional: false } path ? path.Points : null));
     }
 
     void Stand(long tick)

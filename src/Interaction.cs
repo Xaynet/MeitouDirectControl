@@ -520,16 +520,16 @@ sealed class Interaction(Controller control, Settings settings, FightWatch fight
     float Scale(PlayerInterface player) => MathF.Max(1, player.UiScale) * settings.HealthSize / 100f;
 
     /// <summary>
-    /// La tenuta del personaggio controllato, in basso al centro: solo quando c'e' qualcosa da sapere. Le singole parti sono gia' nel pannello
-    /// medico del gioco, quindi la sagoma e' facoltativa.
+    /// La tenuta del personaggio controllato, in basso al centro, con i pannelli del gioco nascosti e solo quando c'e' qualcosa da sapere.
+    /// Con i pannelli in vista la vita e' gia' in quello medico, e questa finirebbe sopra il ritratto.
     /// </summary>
     void DrawOwn(List<UiControl> controls, PlayerInterface player)
     {
-        if (!settings.OwnHealth || fights.ConditionOf(control.Who) is not { } own) return;
+        if (!settings.OwnHealth || !control.CleanView || fights.ConditionOf(control.Who) is not { } own) return;
         if (!own.Notable && fights.TargetOf(control.Who) is null
             && Controller.Character(player.Session.CurrentSnapshot, control.Who) is not { InCombat: true }) return;
 
-        float s = Scale(player), width = 180 * s, x = MathF.Round((player.Width - width) / 2f), y = MathF.Round(player.Height * (control.CleanView ? settings.CleanBarHeight : settings.OwnBarHeight) / 100f);
+        float s = Scale(player), width = 180 * s, x = MathF.Round((player.Width - width) / 2f), y = MathF.Round(player.Height * settings.CleanBarHeight / 100f);
         HoldBar(controls, "own", own, x, y, width, s, above: true);
         if (settings.OwnBody && own.Wounded) Body(controls, "own", own, x - 24 * s, y - 30 * s, s * 0.6f);
     }
