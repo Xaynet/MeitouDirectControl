@@ -95,19 +95,19 @@ static class Patches
         __result.Hidden.Add("BountyPanel");
     }
 
-    /// <summary>La bussola sta sotto la scritta di pausa, gli avvisi del gioco sotto la bussola.</summary>
+    /// <summary>La bussola sta sotto la scritta di pausa, poi il bersaglio attaccato, poi gli avvisi del gioco.</summary>
     static void AfterFaithfulBannerStartY(PlayerInterface __instance, ref float __result)
     {
-        if (s_control.Compass.Shown && __instance.Height > 0)
+        if (s_control.Compass.TakesRoom && __instance.Height > 0)
             __result = s_control.Compass.TakeRoom(__instance, __result * __instance.Height) / __instance.Height;
     }
 
     static bool BeforeDockDraw() => !s_control.CleanView;
 
-    /// <summary>Come sopra, per l'interfaccia di Meitou: gli avvisi evitano la bussola come evitano la scritta di pausa.</summary>
+    /// <summary>Come sopra, per l'interfaccia di Meitou: gli avvisi evitano bussola e bersaglio come evitano la scritta di pausa.</summary>
     static void BeforeBannersDraw(PlayerInterface player, float viewportW, float viewportH, ref UiRect pausedBounds)
     {
-        if (!s_control.Compass.Shown) return;
+        if (!s_control.Compass.TakesRoom) return;
         bool paused = pausedBounds.Width > 0 && pausedBounds.Height > 0;
         float top = paused ? pausedBounds.Y + pausedBounds.Height + 4 : viewportH * 0.012f;
         float bottom = s_control.Compass.TakeRoom(player, top), from = paused ? pausedBounds.Y : top;
@@ -156,7 +156,7 @@ static class Patches
     /// <summary>Esc chiude la lista o la ruota invece di aprire il menu di pausa.</summary>
     static bool BeforeUiKey(EngineKey key, ref bool __result)
     {
-        // Davanti a un elenco R (ferma il personaggio) prende tutto e F (centra la visuale) apre la finestra. Il gioco cosi' non li segna
+        // Davanti a un elenco R (ferma il personaggio) prende tutto, F (centra la visuale) apre la finestra e T (ricerca) le altre azioni. Il gioco cosi' non li segna
         // come premuti, quindi lo si fa qui.
         if (s_control.Host is { } host && s_control.Loot.Owns(host, key))
         {

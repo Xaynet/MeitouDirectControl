@@ -33,7 +33,7 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
         public bool Open, Closing, Told;
     }
 
-    static readonly Vector4 s_money = new(0.98f, 0.78f, 0.35f, 1);
+    static readonly Vector4 s_money = new(0.98f, 0.78f, 0.35f, 1), s_good = new(0.5f, 0.86f, 0.42f, 1), s_poor = new(0.62f, 0.6f, 0.56f, 1);
 
     bool _fighting;
     LootPick _pick = new();
@@ -50,14 +50,18 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
     /// <summary>Apre la finestra del gioco; senza un tasto scelto dal giocatore vale F.</summary>
     public ModKeyAction? WindowKey { get; set; }
 
+    /// <summary>Apre la lista delle altre azioni; senza un tasto scelto dal giocatore vale T.</summary>
+    public ModKeyAction? MoreKey { get; set; }
+
     /// <summary>L'elenco e' in vista, con almeno un oggetto.</summary>
     public bool Shown => _shown is { Items.Count: > 0 };
 
-    /// <summary>Davanti a un elenco R e F sono del loot, finche' il giocatore non sceglie altri tasti.</summary>
+    /// <summary>Davanti a un elenco R, F e T sono del loot, finche' il giocatore non sceglie altri tasti.</summary>
     public bool Owns(GameHost host, Meitou.Game.Host.Input.Key key) => Shown && key switch
     {
         Meitou.Game.Host.Input.Key.R => Interaction.Rebound(host, AllKey) is null,
         Meitou.Game.Host.Input.Key.F => Interaction.Rebound(host, WindowKey) is null,
+        Meitou.Game.Host.Input.Key.T => Interaction.Rebound(host, MoreKey) is null,
         _ => false,
     };
 
@@ -116,7 +120,8 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
 
         _pick.Fit(shown.Items.Count);
         var wish = _pick.Update(one, Interaction.KeyHeld(host, AllKey, Meitou.Game.Host.Input.Key.R), shown.Theft, dt,
-            Interaction.KeyHeld(host, WindowKey, Meitou.Game.Host.Input.Key.F));
+            Interaction.KeyHeld(host, WindowKey, Meitou.Game.Host.Input.Key.F),
+            Interaction.KeyHeld(host, MoreKey, Meitou.Game.Host.Input.Key.T));
         if (wish == LootWish.Window) OpenWindow(player, self!.Id, shown.Holder);
         if (wish is not (LootWish.Take or LootWish.TakeAll)) return wish;
 
@@ -245,8 +250,33 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
             new(box.X + (box.Width - width) / 2, box.Y + (box.Height - height) / 2, width, height), "", "", "", true, image, Vector4.Zero, Pickable: false));
     }
 
+    /// <summary>Il colore del prezzo: quanto rende l'oggetto per il posto che occupa, con soglie fisse e non rispetto agli altri dell'elenco.</summary>
+    Vector4 Colour(InventoryItemView item, long value) => !settings.LootWorth ? s_money
+        : LootPick.Worth(LootPick.Rates(value, item.Width, item.Height, item.Weight).Cell, settings.GoodValue) switch
+        {
+            LootWorth.Good => s_good,
+            LootWorth.Poor => s_poor,
+            _ => s_money,
+        };
+
+    /// <summary>Le righe sotto l'immagine grande: posto, peso e quanto rende per l'uno e per l'altro.</summary>
+    List<(string Label, string Value, Vector4 Colour)> Facts(InventoryItemView item, long? value)
+    {
+        var ink = new Vector4(0.95f, 0.93f, 0.85f, 0.95f);
+        var facts = new List<(string, string, Vector4)>();
+        if (!settings.LootWorth) return facts;
+        var rates = value is { } money ? LootPick.Rates(money, item.Width, item.Height, item.Weight) : default;
+        bool heavy = value is not null && LootPick.Heavy(item.Weight, rates.Kg, settings.GoodValue);
+        facts.Add(("Size", $"{item.Width} x {item.Height}", ink));
+        facts.Add(("Weight", $"{LootPick.Short(item.Weight)} kg", heavy ? Interaction.Red : ink));
+        if (value is not { } worth) return facts;
+        facts.Add(("Per cell", "c." + LootPick.Short(rates.Cell), Colour(item, worth)));
+        if (rates.Kg is { } kg) facts.Add(("Per kg", "c." + LootPick.Short(kg), heavy ? Interaction.Red : ink));
+        return facts;
+    }
+
     /// <summary>L'elenco accanto al mirino, con lo stesso aspetto della lista delle azioni.</summary>
-    public void Draw(List<UiControl> controls, PlayerInterface player, string title, Vector2 centre, float s, string key, string allKey, string windowKey)
+    public void Draw(List<UiControl> controls, PlayerInterface player, string title, Vector2 centre, float s, string key, string allKey, string windowKey, string moreKey)
     {
         if (_shown is not { Items.Count: > 0 } shown) return;
         const int most = 7;
@@ -257,14 +287,22 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
 
         Interaction.Plate(controls, "loot", x, y, width, height, Interaction.s_plate);
         // L'oggetto scelto anche in grande: nella riga un'arma lunga e' solo una lineetta.
-        const float big = 150;
+        const float big = 170;
+        var values = Values(player, shown);
         float side = x + width + 6 * s;
         if (side + big * s <= player.Width)
         {
-            Interaction.Plate(controls, "loot-big", side, y, big * s, 130 * s, Interaction.s_plate);
-            Icon(controls, player, "loot-big-icon", shown.Items[Math.Clamp(_pick.Selected, 0, total - 1)].View, new(side + pad, y + pad, big * s - pad * 2, 130 * s - pad * 2));
+            var item = shown.Items[Math.Clamp(_pick.Selected, 0, total - 1)];
+            var facts = Facts(item.View, values[Math.Clamp(_pick.Selected, 0, total - 1)]);
+            Interaction.Plate(controls, "loot-big", side, y, big * s, (130 + 20 * facts.Count) * s, Interaction.s_plate);
+            for (int i = 0; i < facts.Count; i++)
+            {
+                float line = y + (124 + 20 * i) * s, wide = big * s - pad * 2;
+                Interaction.Text(controls, $"loot-fact-{i}", facts[i].Label, side + big * s / 2, line, s * 0.75f, s_poor, wide, "Left");
+                Interaction.Text(controls, $"loot-fact-value-{i}", facts[i].Value, side + big * s / 2, line, s * 0.8f, facts[i].Colour, wide, "Right");
+            }
+            Icon(controls, player, "loot-big-icon", item.View, new(side + pad, y + pad, big * s - pad * 2, 110 * s - pad));
         }
-        var values = Values(player, shown);
         y += pad;
         Interaction.Text(controls, "loot-title", title, middle - 30 * s, y, s * 1.1f, main, inner - 60 * s, "Left");
         if (total > count) Interaction.Text(controls, "loot-count", $"{_pick.Selected + 1} / {total}", middle, y + 2 * s, s * 0.8f, main with { W = 0.55f }, inner, "Right");
@@ -289,13 +327,14 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
                 Interaction.Text(controls, $"loot-note-{i}", note, right - price - extra / 2, y + 7 * s, s * 0.8f, ink with { W = ink.W * 0.8f }, extra, "Right");
             if (values[first + i] is { } value)
                 Interaction.Text(controls, $"loot-value-{i}", LootPick.Money(value), right - price / 2, y + 7 * s, s * 0.85f,
-                    s_money with { W = chosen ? 1 : 0.75f }, price, "Right");
+                    Colour(item.View, value) with { W = chosen ? 1 : 0.75f }, price, "Right");
         }
         var faint = main with { W = 0.7f };
         y += 3 * s;
+        string hold = shown.Theft ? "Hold " : "";
         Interaction.Text(controls, "loot-help", shown.Theft ? $"Hold [{key}] Steal    Hold [{allKey}] Steal all" : $"[{key}] Take    [{allKey}] Take all",
-            middle, y, s * 0.85f, faint, inner);
-        Interaction.Text(controls, "loot-more", (total > 1 ? "Wheel: scroll    " : "") + (shown.Theft ? $"Hold [{windowKey}]: open    Tap [{key}]: more" : $"[{windowKey}]: open    Hold [{key}]: more"),
+            middle, y, s * (_pick.Reminds ? 0.95f : 0.85f), _pick.Reminds ? main with { W = 1 } : faint, inner);
+        Interaction.Text(controls, "loot-more", (total > 1 ? "Wheel: scroll    " : "") + $"{hold}[{windowKey}] Open    [{moreKey}] More actions",
             middle, y + 21 * s, s * 0.75f, faint with { W = 0.5f }, inner);
     }
 }

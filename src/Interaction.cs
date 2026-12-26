@@ -403,7 +403,7 @@ sealed class Interaction(Controller control, Settings settings, FightWatch fight
         if (control.Loot.Shown)
         {
             control.Loot.Draw(controls, player, aim.Name, centre, s, KeyName(host), KeyName(host, control.Loot.AllKey, "R"),
-                KeyName(host, control.Loot.WindowKey, "F"));
+                KeyName(host, control.Loot.WindowKey, "F"), KeyName(host, control.Loot.MoreKey, "T"));
             return;
         }
         float top = centre.Y + 26 * s;
@@ -461,6 +461,12 @@ sealed class Interaction(Controller control, Settings settings, FightWatch fight
         Text(controls, "list-help", $"{confirm}    Wheel: scroll    Esc: cancel", x + width / 2, y + 4 * s, s * 0.8f, s_faint, inner);
     }
 
+    /// <summary>La scritta del bersaglio e' in vista.</summary>
+    public bool TargetShown => settings.ShowTarget && control.LookLocked && Attacked is not null;
+
+    /// <summary>Quanto posto prende in alto, sagoma e causa comprese; zero quando non c'e'.</summary>
+    public float TargetHeight(PlayerInterface player) => TargetShown ? 60 * Scale(player) : 0;
+
     /// <summary>Chi si sta attaccando: nome e distanza in alto, e un segno rosso sopra la sua testa.</summary>
     void DrawTarget(List<UiControl> controls, PlayerInterface player)
     {
@@ -468,16 +474,16 @@ sealed class Interaction(Controller control, Settings settings, FightWatch fight
         if (Controller.Character(player.Session.CurrentSnapshot, control.Who) is not { } self) return;
 
         float s = Scale(player), middle = MathF.Round(player.Width / 2f), width = 200 * s;
-        float top = MathF.Round(control.Compass.Shown ? control.Compass.Bottom(player) + 28 * MathF.Max(1, player.UiScale) : player.Height * 0.06f);
+        float top = MathF.Round(control.Compass.Bottom(player) + 4 * s);
         const float metre = 10;   // unita' del gioco
         float distance = Vector3.Distance(foe.Position, self.Position) / metre;
-        Heading(controls, player, "Attacking", $"{foe.Name}  -  {distance:0} m", middle, top, s);
+        float heading = Heading(controls, player, "Attacking", $"{foe.Name}  -  {distance:0} m", middle, top, s);
         if (fights.ConditionOf(foe.Id) is { } condition)
         {
             float below = top + 24 * s;
             if (settings.FoeHold) HoldBar(controls, "foe", condition, middle - width / 2, below, width, s);
-            // La sagoma solo quando ha qualcosa da mostrare.
-            if (condition.Wounded) Body(controls, "foe", condition, middle + width / 2 + 24 * s, top + 4 * s, s * 0.6f);
+            // La sagoma solo quando ha qualcosa da mostrare, e oltre la fine del nome: uno lungo supera la barra.
+            if (condition.Wounded) Body(controls, "foe", condition, MathF.Round(middle + MathF.Max(width, heading) / 2 + 24 * s), top + 4 * s, s * 0.6f);
         }
 
         if (player.Project(AboveHead(control.Host!, player, foe)) is not { } head) return;
@@ -495,12 +501,13 @@ sealed class Interaction(Controller control, Settings settings, FightWatch fight
         host.ActiveCharacters?.BonePosition(host.Characters.DrawKey(c.Id), "Bip01 Head") is { } head
             ? head + new Vector3(0, 4, 0) : player.Where(c) + new Vector3(0, c.TagHeight, 0);
 
-    /// <summary>Una parola in rosso e il resto in chiaro, centrate insieme e con un contorno scuro: si leggono su qualunque sfondo.</summary>
-    static void Heading(List<UiControl> controls, PlayerInterface player, string label, string text, float middle, float top, float s)
+    /// <summary>Una parola in rosso e il resto in chiaro, centrate insieme e con un contorno scuro: si leggono su qualunque sfondo. Restituisce la larghezza.</summary>
+    static float Heading(List<UiControl> controls, PlayerInterface player, string label, string text, float middle, float top, float s)
     {
         float first = Width(label), second = Width(text), gap = 7 * s, left = middle - (first + gap + second) / 2;
         Outlined("foe-label", label, left + first / 2, first, new Vector4(1, 0.45f, 0.36f, 1));
         Outlined("foe-name", text, left + first + gap + second / 2, second, s_ink with { W = 1 });
+        return first + gap + second;
 
         float Width(string what) => player.CanMeasureUiText && player.MeasureUiText(Font, what, 0, player.StandardPixels, s) is { } size
             ? size.Width + 2 : what.Length * 9 * s;

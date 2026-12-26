@@ -62,6 +62,12 @@ public sealed class Settings
     [Setting("Quick loot", Hint = "Shows what a body or container holds next to the crosshair, and takes it without opening a window.", SubGroup = "Interaction")]
     public bool QuickLoot { get; set; } = true;
 
+    [Setting("Worth of loot", Hint = "Colours each price by its value per inventory cell (green good, grey poor), and shows size, weight and value per kg of the chosen item.", SubGroup = "Interaction")]
+    public bool LootWorth { get; set; } = true;
+
+    [Setting("Good value per cell", Hint = "From how many cats per inventory cell a price turns green; below a fifth of it, it turns grey. Raise it as you get richer.", Min = 5, Max = 200, Step = 5, SubGroup = "Interaction")]
+    public int GoodValue { get; set; } = 10;
+
     [Setting("Idle companions", Hint = "Tells you when a companion stops working, for example because the mine is full.", SubGroup = "Interaction")]
     public bool IdleNotices { get; set; } = true;
 

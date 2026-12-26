@@ -28,17 +28,20 @@ sealed class Compass(Controller control, Settings settings)
 
     public bool Shown => settings.Compass && control.LookLocked && control.Host is not null;
 
-    static float Height(PlayerInterface player) => 48 * Scale(player);
+    /// <summary>La fascia in alto e' occupata, dalla bussola o dal bersaglio: gli avvisi del gioco partono da sotto.</summary>
+    public bool TakesRoom => Shown || control.Interaction.TargetShown;
+
+    float Height(PlayerInterface player) => Shown ? 48 * Scale(player) : 0;
     static float Scale(PlayerInterface player) => MathF.Max(1, player.UiScale);
 
-    /// <summary>Dove finisce, in pixel: gli avvisi del gioco e il bersaglio stanno sotto.</summary>
+    /// <summary>Dove finisce, in pixel: il bersaglio sta sotto, e gli avvisi del gioco sotto il bersaglio.</summary>
     public float Bottom(PlayerInterface player) => _top + Height(player);
 
-    /// <summary>Prende il posto a <paramref name="top"/> (in pixel, sotto l'eventuale scritta di pausa) e restituisce dove finisce.</summary>
+    /// <summary>Prende il posto a <paramref name="top"/> (in pixel, sotto l'eventuale scritta di pausa) e restituisce dove finisce la fascia, bersaglio compreso.</summary>
     public float TakeRoom(PlayerInterface player, float top)
     {
         _top = MathF.Round(top);
-        return Bottom(player);
+        return Bottom(player) + control.Interaction.TargetHeight(player);
     }
 
     public void Draw(List<UiControl> controls, PlayerInterface player)

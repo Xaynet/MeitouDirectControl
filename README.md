@@ -2,7 +2,7 @@
 
 A mod for [MeitouClient](https://github.com/VlcekM/MeitouClient) (Kenshi): move your character with WASD, with the camera locked in third person behind them.
 
-> **Version 0.17.9.** Requires MeitouClient >= 0.46.2. Feedback and bug reports are appreciated: open an [issue](https://github.com/Xaynet/MeitouDirectControl/issues).
+> **Version 0.18.0.** Requires MeitouClient >= 0.46.2. Feedback and bug reports are appreciated: open an [issue](https://github.com/Xaynet/MeitouDirectControl/issues).
 
 ## Installation
 
@@ -20,7 +20,7 @@ If something goes wrong, the mod's messages are in `log.txt`, next to the Meitou
 | W A S D | Move the character relative to the camera (these are the camera keys set in the game) |
 | Mouse, wheel | Turn the camera, zoom in or out |
 | E | Interact with what is under the crosshair: a tap does the action shown, holding opens the list of the others |
-| Facing a body or a container | A list of the contents appears, with each item's icon and sell value: wheel to scroll, E takes the item, R takes everything except worn gear, F opens the full game window, holding E opens the other actions. If it is theft the list is red: E, R and F have to be held, and tapping E opens the other actions |
+| Facing a body or a container | A list of the contents appears, with each item's icon and sell value: wheel to scroll, E takes the item, R takes everything except worn gear, F opens the full game window, T opens the other actions. If it is theft the list is red and the keys do the same things, but E, R and F have to be held |
 | List open | Wheel or W / S to scroll, E to confirm; Esc, right click or A / D to cancel |
 | Q | Attacks the next target: first whoever is attacking you, then hostiles in sight within 30 metres |
 | Tab (held) | Action wheel: move the mouse towards an entry and release; the mouse wheel changes page. *Orders*: Heal, Block, Hold, Passive, Jobs, Ranged, Taunt, Sneak. *Companions* (only if you have squad mates): Follow, Guard, Wait, Go there, Attack, Medic, Carry, Passive; next to it is a roster of your companions and what they are doing, and Q / E choose who gets the orders. *Menus*: Inventory, Stats, Map, Tech, Squad, Wiki, Rescue, Medic, Prospect, Speed. Releasing in the centre, Esc or right click cancels |
@@ -52,7 +52,7 @@ Selecting another character (portrait or number keys) switches control to them.
 ### Interaction and loot
 
 - Hostile actions (attacking someone who isn't hostile, stealing, kidnapping, knocking out) are shown in red and are confirmed by holding E for half a second.
-- The value in the quick loot list is for the whole stack and is the game's plain "Sell value": each trader then applies their own prices.
+- The value in the quick loot list is for the whole stack and is the game's plain "Sell value": each trader then applies their own prices. Its colour tells how much it is worth for the space it takes: green is good, grey is poor. Under the large picture you find size, weight, and value per cell and per kg, in red when the item is heavy for what it is worth. The "Good value per cell" option sets where green starts.
 - Quick loot appears within 3.5 metres, never in combat, and only for downed bodies and unlocked containers. It also works while paused (if the body is too far to reach, the items are taken when the game resumes) and in multiplayer. The game decides space, weight, theft and witnesses. When the list is missing, a line under the prompt says why.
 
 ### Combat

@@ -325,9 +325,27 @@ LootWish Press(bool all, bool theft, float seconds, LootPick? on = null, int scr
     }
     return wish == LootWish.Nothing ? pick.Update(false, false, theft, 0.05f) : wish;
 }
-Check("un tocco prende, tenuto apre le altre azioni", Press(false, false, 0.1f) == LootWish.Take && Press(false, false, 1) == LootWish.Actions);
+Check("E prende, con un tocco o tenuto", Press(false, false, 0.1f) == LootWish.Take && Press(false, false, 0.35f) == LootWish.Take && Press(false, false, 1) == LootWish.Take);
+LootWish More(bool theft, float seconds)
+{
+    var pick = new LootPick();
+    pick.Update(false, false, theft, 0.05f);
+    for (float t = 0; t < seconds; t += 0.05f)
+        if (pick.Update(false, false, theft, 0.05f, more: true) is var wish and not LootWish.Nothing) return wish;
+    return pick.Update(false, false, theft, 0.05f);
+}
+Check("T apre le altre azioni, furto o no", More(false, 0.1f) == LootWish.Actions && More(true, 0.1f) == LootWish.Actions && More(true, 1) == LootWish.Actions);
+var tapped = new LootPick();
+Press(false, true, 0.1f, tapped);
+Check("un tocco su un furto ricorda di tenere premuto", tapped.Reminds);
+for (int i = 0; i < 30; i++) tapped.Update(false, false, true, 0.05f);
+Check("e poi smette", !tapped.Reminds);
+Check("il valore per casella conta tutto il posto", LootPick.Rates(200, 2, 5, 4) == (20, 50) && LootPick.Rates(200, 0, 0, 0) == (200, null));
+Check("conviene, normale o scarso", LootPick.Worth(10, 10) == LootWorth.Good && LootPick.Worth(5, 10) == LootWorth.Fair && LootPick.Worth(1.9f, 10) == LootWorth.Poor);
+Check("pesante solo se rende poco al chilo", LootPick.Heavy(20, 2, 10) && !LootPick.Heavy(20, 50, 10) && !LootPick.Heavy(2, 1, 10) && !LootPick.Heavy(20, null, 10));
+Check("i numeri corti", LootPick.Short(3.46f) == "3.5" && LootPick.Short(12.4f) == "12" && LootPick.Short(1234) == "1,234" && LootPick.Short(0) == "0");
 Check("il secondo tasto prende tutto", Press(true, false, 0.1f) == LootWish.TakeAll);
-Check("un tocco non ruba mai", Press(false, true, 0.1f) == LootWish.Actions && Press(true, true, 0.1f) == LootWish.Nothing && Press(false, true, 0.4f) == LootWish.Nothing);
+Check("un tocco non ruba mai", Press(false, true, 0.1f) == LootWish.Nothing && Press(true, true, 0.1f) == LootWish.Nothing && Press(false, true, 0.4f) == LootWish.Nothing);
 Check("tenendo premuto si ruba", Press(false, true, 1) == LootWish.Take && Press(true, true, 1) == LootWish.TakeAll);
 Check("cambiare voce annulla il furto cominciato", Press(false, true, 0.6f, null, 5) == LootWish.Nothing);
 var early = new LootPick();
