@@ -35,7 +35,7 @@ public sealed class DirectControlMod : IMod
         control.Threats.Key = context.AddKeyAction("next-target", "Direct control: next target (Q)", _ => { });
         control.Loot.AllKey = context.AddKeyAction("take-all", "Direct control: take all (R)", _ => { });
         control.Loot.WindowKey = context.AddKeyAction("open-window", "Direct control: open the full loot window (F)", _ => { });
-        control.Loot.MoreKey = context.AddKeyAction("more-actions", "Direct control: other actions on a body or container (T)", _ => { });
+        control.Loot.MoreKey = context.AddKeyAction("more-actions", "Direct control: other loot actions (T)", _ => { });
         control.Wheel.Sheet = Path.GetFullPath(Path.Combine(context.Folder, "wheel.png"));
         control.Wheel.Key = context.AddKeyAction("quick-wheel", "Direct control: quick wheel (Tab)", _ => { });
 

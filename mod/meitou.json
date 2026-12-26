@@ -1,6 +1,6 @@
 {
   "id": "meitou-direct-control",
-  "version": "0.18.0",
+  "version": "0.18.1",
   "apiVersion": 10,
   "gameVersion": ">=0.46.2",
   "assemblies": ["MeitouDirectControl.dll"],

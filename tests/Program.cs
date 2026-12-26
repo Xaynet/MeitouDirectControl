@@ -489,5 +489,17 @@ Check("lontani dalla strada la si lascia", TrailWalk.Along(zigzag, new(30, 15, 2
         && trail.Free(Vector2.UnitX, 40) && trail.Free(Vector2.UnitY, 13));
 }
 
+// Le regole di Meitou sui tasti (ModKeyAction.Refusal): un solo nome o etichetta fuori misura e il gioco rifiuta tutto il mod all'avvio.
+{
+    static string Folder([System.Runtime.CompilerServices.CallerFilePath] string file = "") => Path.GetDirectoryName(file)!;
+    string source = File.ReadAllText(Path.Combine(Folder(), "..", "src", "DirectControlMod.cs"));
+    var keys = System.Text.RegularExpressions.Regex.Matches(source, "AddKeyAction\\(\"([^\"]*)\", \"([^\"]*)\"");
+    Check("tutti i tasti sono stati letti", keys.Count > 0 && keys.Count == source.Split("AddKeyAction(").Length - 1);
+    foreach (System.Text.RegularExpressions.Match key in keys)
+        Check($"il gioco accetta il tasto {key.Groups[1].Value}", key.Groups[2].Value.Trim().Length > 0 && key.Groups[2].Value.Length <= 48
+            && System.Text.RegularExpressions.Regex.IsMatch(key.Groups[1].Value, "^[A-Za-z0-9_.-]{1,48}$"));
+    Check("nessun nome di tasto ripetuto", keys.Select(k => k.Groups[1].Value.ToLowerInvariant()).Distinct().Count() == keys.Count);
+}
+
 Console.WriteLine(failed == 0 ? "tutto a posto" : $"{failed} falliti");
 return failed;
