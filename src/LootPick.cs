@@ -109,6 +109,9 @@ sealed class LootPick
     LootWish Done(LootWish wish)
     {
         Drop();
+        // Ora i tasti sono della lista delle azioni, e qui non si vedono: quando si chiude, quello che l'ha confermata e' ancora premuto e non e'
+        // una pressione nuova.
+        if (wish == LootWish.Actions) _oneWas = _allWas = _windowWas = _moreWas = true;
         return wish;
     }
 

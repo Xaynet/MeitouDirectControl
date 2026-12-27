@@ -335,6 +335,21 @@ LootWish More(bool theft, float seconds)
     return pick.Update(false, false, theft, 0.05f);
 }
 Check("T apre le altre azioni, furto o no", More(false, 0.1f) == LootWish.Actions && More(true, 0.1f) == LootWish.Actions && More(true, 1) == LootWish.Actions);
+// Dalla lista delle altre azioni si conferma con E, e la lista si chiude con E ancora premuto: quella pressione non e' per il loot.
+LootWish AfterActions(bool theft, float seconds, out LootPick pick)
+{
+    pick = new LootPick();
+    pick.Update(false, false, theft, 0.05f);
+    pick.Update(false, false, theft, 0.05f, more: true);
+    if (pick.Update(false, false, theft, 0.05f) != LootWish.Actions) return LootWish.Window;
+    for (float t = 0; t < seconds; t += 0.05f)
+        if (pick.Update(true, false, theft, 0.05f) is var wish and not LootWish.Nothing) return wish;
+    return pick.Update(false, false, theft, 0.05f);
+}
+Check("scegliere un'altra azione non prende anche un oggetto", AfterActions(false, 0.1f, out _) == LootWish.Nothing && AfterActions(false, 1, out _) == LootWish.Nothing);
+Check("ne' lo ruba, tenendo premuto", AfterActions(true, 1, out _) == LootWish.Nothing);
+AfterActions(false, 0.1f, out var resumed);
+Check("la pressione dopo prende di nuovo", Press(false, false, 0.1f, resumed) == LootWish.Take);
 var tapped = new LootPick();
 Press(false, true, 0.1f, tapped);
 Check("un tocco su un furto ricorda di tenere premuto", tapped.Reminds);
