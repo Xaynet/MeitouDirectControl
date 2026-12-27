@@ -33,7 +33,8 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
         public bool Open, Closing, Told;
     }
 
-    static readonly Vector4 s_money = new(0.98f, 0.78f, 0.35f, 1), s_good = new(0.5f, 0.86f, 0.42f, 1), s_poor = new(0.62f, 0.6f, 0.56f, 1);
+    static readonly Vector4 s_money = new(0.98f, 0.78f, 0.35f, 1), s_poor = new(0.54f, 0.52f, 0.48f, 1), s_low = new(0.95f, 0.93f, 0.88f, 1),
+        s_fair = new(0.96f, 0.84f, 0.42f, 1), s_good = new(0.71f, 0.86f, 0.38f, 1), s_great = new(0.31f, 0.86f, 0.35f, 1);
 
     bool _fighting;
     LootPick _pick = new();
@@ -250,14 +251,23 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
             new(box.X + (box.Width - width) / 2, box.Y + (box.Height - height) / 2, width, height), "", "", "", true, image, Vector4.Zero, Pickable: false));
     }
 
-    /// <summary>Il colore del prezzo: quanto rende l'oggetto per il posto che occupa, con soglie fisse e non rispetto agli altri dell'elenco.</summary>
-    Vector4 Colour(InventoryItemView item, long value) => !settings.LootWorth ? s_money
-        : LootPick.Worth(LootPick.Rates(value, item.Width, item.Height, item.Weight).Cell, settings.GoodValue) switch
+    /// <summary>
+    /// Il colore del prezzo, dal grigio al verde: quanto rende l'oggetto per il posto che occupa, con soglie fisse e non rispetto agli altri
+    /// dell'elenco. Niente rosso, che qui vuol dire furto.
+    /// </summary>
+    Vector4 Colour(InventoryItemView item, long value)
+    {
+        if (!settings.LootWorth) return s_money;
+        var (cell, kg) = LootPick.Rates(value, item.Width, item.Height, item.Weight);
+        return LootPick.Worth(cell, settings.GoodValue, LootPick.Heavy(item.Weight, kg, settings.GoodValue)) switch
         {
+            LootWorth.Great => s_great,
             LootWorth.Good => s_good,
-            LootWorth.Poor => s_poor,
-            _ => s_money,
+            LootWorth.Fair => s_fair,
+            LootWorth.Low => s_low,
+            _ => s_poor,
         };
+    }
 
     /// <summary>Le righe sotto l'immagine grande: posto, peso e quanto rende per l'uno e per l'altro.</summary>
     List<(string Label, string Value, Vector4 Colour)> Facts(InventoryItemView item, long? value)

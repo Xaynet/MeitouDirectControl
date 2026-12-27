@@ -356,7 +356,11 @@ Check("un tocco su un furto ricorda di tenere premuto", tapped.Reminds);
 for (int i = 0; i < 30; i++) tapped.Update(false, false, true, 0.05f);
 Check("e poi smette", !tapped.Reminds);
 Check("il valore per casella conta tutto il posto", LootPick.Rates(200, 2, 5, 4) == (20, 50) && LootPick.Rates(200, 0, 0, 0) == (200, null));
-Check("conviene, normale o scarso", LootPick.Worth(10, 10) == LootWorth.Good && LootPick.Worth(5, 10) == LootWorth.Fair && LootPick.Worth(1.9f, 10) == LootWorth.Poor);
+Check("cinque livelli di convenienza", new[] { 1.9f, 2, 9.9f, 10, 29.9f, 30, 99.9f, 100, 5000 }.Select(cell => LootPick.Worth(cell, 10)).SequenceEqual(
+    [LootWorth.Poor, LootWorth.Low, LootWorth.Low, LootWorth.Fair, LootWorth.Fair, LootWorth.Good, LootWorth.Good, LootWorth.Great, LootWorth.Great]));
+Check("le soglie seguono l'opzione", LootPick.Worth(100, 50) == LootWorth.Fair && LootPick.Worth(500, 50) == LootWorth.Great && LootPick.Worth(9, 50) == LootWorth.Poor);
+Check("il peso toglie un livello, mai sotto il primo", LootPick.Worth(12.5f, 10, true) == LootWorth.Low && LootPick.Worth(100, 10, true) == LootWorth.Good
+    && LootPick.Worth(1, 10, true) == LootWorth.Poor);
 Check("pesante solo se rende poco al chilo", LootPick.Heavy(20, 2, 10) && !LootPick.Heavy(20, 50, 10) && !LootPick.Heavy(2, 1, 10) && !LootPick.Heavy(20, null, 10));
 Check("i numeri corti", LootPick.Short(3.46f) == "3.5" && LootPick.Short(12.4f) == "12" && LootPick.Short(1234) == "1,234" && LootPick.Short(0) == "0");
 Check("il secondo tasto prende tutto", Press(true, false, 0.1f) == LootWish.TakeAll);

@@ -3,8 +3,8 @@ namespace MeitouDirectControl;
 /// <summary>Cosa ha chiesto il giocatore davanti all'elenco del loot.</summary>
 enum LootWish { Nothing, Take, TakeAll, Actions, Window }
 
-/// <summary>Quanto conviene un oggetto per il posto che occupa.</summary>
-enum LootWorth { Poor, Fair, Good }
+/// <summary>Quanto conviene un oggetto per il posto che occupa, dal peggiore al migliore.</summary>
+enum LootWorth { Poor, Low, Fair, Good, Great }
 
 /// <summary>
 /// La scelta nell'elenco del loot. Ogni tasto fa sempre la stessa cosa: prendi, prendi tutto, apri la finestra, altre azioni. Un furto non cambia i
@@ -22,8 +22,16 @@ sealed class LootPick
     public static (float Cell, float? Kg) Rates(long value, int width, int height, float weight) =>
         (value / (float)Math.Max(1, width * height), weight > 0.05f ? value / weight : null);
 
-    /// <summary>Conviene da <paramref name="good"/> monete a casella in su; sotto un quinto e' scarso.</summary>
-    public static LootWorth Worth(float cell, float good) => cell >= good ? LootWorth.Good : cell * 5 < good ? LootWorth.Poor : LootWorth.Fair;
+    /// <summary>
+    /// Il livello di un oggetto: conviene da <paramref name="good"/> monete a casella, e le altre soglie sono un quinto, il triplo e dieci volte
+    /// tanto. Chi pesa troppo per quello che vale scende di un livello.
+    /// </summary>
+    public static LootWorth Worth(float cell, float good, bool heavy = false)
+    {
+        var worth = cell >= good * 10 ? LootWorth.Great : cell >= good * 3 ? LootWorth.Good : cell >= good ? LootWorth.Fair
+            : cell * 5 >= good ? LootWorth.Low : LootWorth.Poor;
+        return heavy && worth > LootWorth.Poor ? worth - 1 : worth;
+    }
 
     /// <summary>Pesa molto per quello che vale.</summary>
     public static bool Heavy(float weight, float? perKg, float good) => weight >= HeavyKg && perKg is { } rate && rate * 2 < good;
