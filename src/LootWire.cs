@@ -19,7 +19,11 @@ sealed record LootItem(InventoryItemView View, bool Worn, float? Chance)
 /// Cosa <paramref name="Who"/> vede in un corpo (<see cref="CharacterId"/>) o in una cassa (il suo id). <paramref name="Tick"/> e' il momento della
 /// lettura; non viaggia in rete, dove i byte uguali non vanno rimandati.
 /// </summary>
-sealed record LootContents(CharacterId Who, object Holder, long Tick, bool Theft, IReadOnlyList<LootItem> Items);
+sealed record LootContents(CharacterId Who, object Holder, long Tick, bool Theft, IReadOnlyList<LootItem> Items)
+{
+    /// <summary>Quanto porta adesso <see cref="Who"/>; null se il gioco non lo sa.</summary>
+    public Burden? Load { get; init; }
+}
 
 /// <summary>I contenuti che i giocatori stanno guardando, pubblicati con il mondo.</summary>
 sealed record LootViews(IReadOnlyList<LootContents> All);
@@ -59,6 +63,12 @@ static class LootWire
             Write(w, contents.Who);
             WriteHolder(w, contents.Holder);
             w.Write(contents.Theft);
+            w.Write(contents.Load is not null);
+            if (contents.Load is { } load)
+            {
+                w.Write(load.Weight);
+                w.Write(load.Capacity);
+            }
             w.Write(contents.Items.Count);
             foreach (var item in contents.Items) Write(w, item);
         }
@@ -72,9 +82,10 @@ static class LootWire
             var who = ReadId(r);
             object holder = ReadHolder(r) ?? throw new InvalidDataException("loot of nothing");
             bool theft = r.ReadBoolean();
+            Burden? load = r.ReadBoolean() ? new Burden(r.ReadSingle(), r.ReadSingle()) : null;
             var items = new List<LootItem>();
             for (int count = r.ReadInt32(); count > 0; count--) items.Add(ReadItem(r));
-            all.Add(new LootContents(who, holder, 0, theft, items));
+            all.Add(new LootContents(who, holder, 0, theft, items) { Load = load });
         }
         return new LootViews(all);
     }

@@ -17,22 +17,26 @@ sealed class Compass(Controller control, Settings settings)
 
     static readonly string[] s_points = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
     static readonly Vector4 s_ink = new(0.95f, 0.93f, 0.85f, 1), s_nest = new(0.9f, 0.4f, 0.3f, 1),
-        s_fallen = new(0.95f, 0.2f, 0.15f, 1);
+        s_fallen = new(0.95f, 0.2f, 0.15f, 1), s_ping = new(0.35f, 0.8f, 0.95f, 1);
 
     /// <summary>Il colore dei compagni.</summary>
     public static readonly Vector4 Mate = new(0.45f, 0.8f, 0.55f, 1);
 
-    readonly record struct Place(string Name, Vector3 At, Vector4 Colour, float Distance);
+    /// <summary>Il colore di dove si sta andando.</summary>
+    public static readonly Vector4 Goal = new(0.98f, 0.78f, 0.35f, 1);
+
+    /// <summary>Un luogo sulla bussola; sparisce avvicinandosi a <paramref name="Closest"/>. <paramref name="Who"/>: e' un compagno.</summary>
+    public readonly record struct Place(string Name, Vector3 At, Vector4 Colour, float Distance, float Closest, CharacterId? Who = null);
 
     float _top;
 
     public bool Shown => settings.Compass && control.LookLocked && control.Host is not null;
 
     /// <summary>La fascia in alto e' occupata, dalla bussola o dal bersaglio: gli avvisi del gioco partono da sotto.</summary>
-    public bool TakesRoom => Shown || control.Interaction.TargetShown;
+    public bool TakesRoom => Shown || control.Interaction.TargetShown || control.Travel.Active;
 
     float Height(PlayerInterface player) => Shown ? 48 * Scale(player) : 0;
-    static float Scale(PlayerInterface player) => MathF.Max(1, player.UiScale);
+    float Scale(PlayerInterface player) => control.Scale(player);
 
     /// <summary>Dove finisce, in pixel: il bersaglio sta sotto, e gli avvisi del gioco sotto il bersaglio.</summary>
     public float Bottom(PlayerInterface player) => _top + Height(player);
@@ -41,7 +45,7 @@ sealed class Compass(Controller control, Settings settings)
     public float TakeRoom(PlayerInterface player, float top)
     {
         _top = MathF.Round(top);
-        return Bottom(player) + control.Interaction.TargetHeight(player);
+        return Bottom(player) + control.Interaction.TargetHeight(player) + control.Travel.Height(player);
     }
 
     public void Draw(List<UiControl> controls, PlayerInterface player)
@@ -65,19 +69,34 @@ sealed class Compass(Controller control, Settings settings)
                 Interaction.Text(controls, $"compass-{i}", s_points[i / 3], at, _top, s * (main ? 0.85f : 0.65f), s_ink with { W = (main ? 1 : 0.7f) * Fade(x) }, 60 * s);
         }
 
-        Place? ahead = null;
-        float nearest = 0.09f;   // circa 8 gradi
         int n = 0;
-        foreach (var place in Places(player, snapshot, self))
+        var places = Places(player, snapshot, self);
+        foreach (var place in places)
         {
             if (Across(place.At, self.Position) is not { } x) continue;
-            float size = MathF.Round(6 * s);
+            bool goal = control.Travel.Goes(place);
+            float size = MathF.Round((goal ? 9 : 6) * s);
             Interaction.Bar(controls, $"compass-place-{n++}", MathF.Round(middle + x * half - size / 2), MathF.Round(row + 3 * s - size / 2), size, size,
-                place.Colour with { W = Fade(x) });
-            if (MathF.Abs(x) < nearest) (nearest, ahead) = (MathF.Abs(x), place);
+                (goal ? Goal : place.Colour) with { W = Fade(x) });
         }
-        if (ahead is { } seen)
+        if (Ahead(places, self) is { } seen)
             Interaction.Text(controls, "compass-name", $"{seen.Name}  -  {ControlMath.DistanceText(seen.Distance)}", middle, row + 9 * s, s * 0.8f, s_ink, 500 * s);
+    }
+
+    /// <summary>Il luogo di cui la bussola scrive il nome, anche quando e' spenta.</summary>
+    public Place? Ahead(PlayerInterface player)
+    {
+        var snapshot = player.Session.CurrentSnapshot;
+        return Controller.Character(snapshot, control.Who) is { } self ? Ahead(Places(player, snapshot, self), self) : null;
+    }
+
+    Place? Ahead(List<Place> places, CharacterSnapshot self)
+    {
+        Place? ahead = null;
+        float nearest = 0.09f;   // circa 8 gradi
+        foreach (var place in places)
+            if (Across(place.At, self.Position) is { } x && MathF.Abs(x) < nearest) (nearest, ahead) = (MathF.Abs(x), place);
+        return ahead;
     }
 
     /// <summary>Da -1 (sinistra) a 1 (destra) lungo la bussola; null alle spalle.</summary>
@@ -90,15 +109,15 @@ sealed class Compass(Controller control, Settings settings)
     static float Fade(float x) => Math.Clamp((1 - MathF.Abs(x)) * 4, 0, 1);
 
     /// <summary>Solo cio' che la mappa del gioco mostra gia': i luoghi piu' vicini, piu' i propri avamposti e segnalini a qualunque distanza.</summary>
-    static IEnumerable<Place> Places(PlayerInterface player, WorldSnapshot snapshot, CharacterSnapshot self)
+    static List<Place> Places(PlayerInterface player, WorldSnapshot snapshot, CharacterSnapshot self)
     {
         var from = self.Position;
         var known = new List<Place>();
         var mine = new List<Place>();
-        void Add(List<Place> list, string name, Vector3 at, Vector4 colour, float reach, float closest = Closest)
+        void Add(List<Place> list, string name, Vector3 at, Vector4 colour, float reach, float closest = Closest, CharacterId? who = null)
         {
             float distance = Vector2.Distance(new(at.X, at.Z), new(from.X, from.Z));
-            if (distance >= closest && distance <= reach) list.Add(new(name.Length > 0 ? name : "Unknown place", at, colour, distance));
+            if (distance >= closest && distance <= reach) list.Add(new(name.Length > 0 ? name : "Unknown place", at, colour, distance, closest, who));
         }
 
         if (player.WorldMap.MapTowns?.Invoke() is { } towns)
@@ -116,9 +135,12 @@ sealed class Compass(Controller control, Settings settings)
         foreach (var pin in snapshot.MapPins)
             Add(mine, pin.Name, new(pin.X, 0, pin.Z), WorldMap.PinColourOf(pin.ColourIndex), float.MaxValue);
 
-        foreach (var mate in Companions.Mates(player, self))
-            Add(mine, mate.Down ? $"{mate.Name} (down)" : mate.Name, mate.Position, mate.Down ? s_fallen : Mate, Reach, ClosestMate);
+        foreach (var ping in snapshot.ActivePings)
+            if (ping.ExpiresTick > snapshot.Tick) Add(mine, $"Ping: {ping.SenderName}", new(ping.X, ping.Y, ping.Z), s_ping, float.MaxValue, ClosestMate);
 
-        return known.OrderBy(p => p.Distance).Take(MostPlaces).Concat(mine);
+        foreach (var mate in Companions.Mates(player, self))
+            Add(mine, mate.Down ? $"{mate.Name} (down)" : mate.Name, mate.Position, mate.Down ? s_fallen : Mate, Reach, ClosestMate, mate.Id);
+
+        return [.. known.OrderBy(p => p.Distance).Take(MostPlaces), .. mine];
     }
 }

@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using System.Numerics;
 using Meitou.Game;
+using Meitou.Data.Gameplay.Bodies;
 using Meitou.Modding;
 using Meitou.Simulation;
+using Meitou.Simulation.Bodies;
 using Meitou.Simulation.Carrying;
 using Meitou.Simulation.Crime;
 using Meitou.Simulation.Items;
@@ -141,12 +143,26 @@ sealed class LootWatch
         static LootContents? Read(World world, LookInto look)
         {
             if (!world.Characters.TryResolveNext(look.Who, out int slot) || world.Characters.Cold(slot) is not { } self) return null;
-            return look.Holder switch
+            var contents = look.Holder switch
             {
                 CharacterId body => Body(world, slot, self, look.Who, body),
                 string container => Container(world, slot, self, look.Who, container),
                 _ => null,
             };
+            return contents is null ? null : contents with { Load = Carried(world, self) };
+        }
+
+        /// <summary>
+        /// Peso e portata come li conta il gioco per la velocita' (BodySystem.EncumbranceOf), arrotondati all'etto: dalla rete non si rimanda
+        /// tutto per un grammo.
+        /// </summary>
+        static Burden? Carried(World world, CharacterCold self)
+        {
+            if (self is not { Inventory: { } inventory, Stats: { } stats, Medical: { } medical } || world.SystemOf<BodySystem>()?.Constants is not { } constants) return null;
+            float weight = Encumbrance.CarriedWeight(constants, world.Players.WeightOf(inventory, skipDeath: !medical.Dead), !self.Carrying.IsNone);
+            float capacity = Encumbrance.Modified(Encumbrance.Capacity(constants, stats.Strength, medical.StatMultiplier(StatsEnumerated.Strength)),
+                stats.CarryModifiersOrNull, stats.Terms);
+            return new Burden(MathF.Round(weight, 1), MathF.Round(capacity, 1));
         }
 
         static bool Near(World world, int slot, Vector3 at) => Vector3.Distance(world.Characters.Next[slot].Position, at) <= Reach;

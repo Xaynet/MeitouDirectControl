@@ -50,6 +50,9 @@ public sealed class Settings
     [Setting("Key list", Hint = "The mod's keys, to the left of the action wheel.", SubGroup = "Interface")]
     public bool KeyList { get; set; } = true;
 
+    [Setting("Size of the mod's interface", Hint = "Percentage: labels, lists, compass, wheel. It adds to the game's own interface scale.", Min = 60, Max = 160, Step = 10, SubGroup = "Interface")]
+    public int HudSize { get; set; } = 100;
+
     [Setting("Crosshair", Hint = "A crosshair at the centre of the screen instead of the cursor.", SubGroup = "Interaction")]
     public bool Crosshair { get; set; } = true;
 
@@ -71,10 +74,19 @@ public sealed class Settings
     [Setting("Good value per cell", Hint = "From how many cats per inventory cell a price turns yellow. Grey is below a fifth of it, light green from 3 times, green from 10 times. Raise it as you get richer.", Min = 5, Max = 200, Step = 5, SubGroup = "Interaction")]
     public int GoodValue { get; set; } = 10;
 
-    [Setting("Idle companions", Hint = "Tells you when a companion stops working, for example because the mine is full.", SubGroup = "Interaction")]
+    [Setting("Load after taking", Hint = "For the chosen item: how much you would carry after taking it, and a warning when that puts you in a heavier class.", SubGroup = "Interaction")]
+    public bool LoadAfter { get; set; } = true;
+
+    [Setting("Hold to confirm", Hint = "Seconds to hold the key for a theft or a hostile action.", Min = 0.2, Max = 1.5, Step = 0.1, SubGroup = "Interaction")]
+    public float HoldSeconds { get; set; } = 0.5f;
+
+    [Setting("Idle companions", Hint = "Tells you when a companion stops working, for example because the mine is full.", SubGroup = "Companions")]
     public bool IdleNotices { get; set; } = true;
 
-    [Setting("Attacked target", Hint = "Name, arrow and red outline of who you are attacking.", SubGroup = "Interaction")]
+    [Setting("Companions' condition", Hint = "With the clean interface: a bar on the left for each squad mate, worst first. It is empty when they pass out.", SubGroup = "Companions")]
+    public bool MateHealth { get; set; } = true;
+
+    [Setting("Attacked target", Hint = "Name, arrow and red outline of who you are attacking.", SubGroup = "Combat")]
     public bool ShowTarget { get; set; } = true;
 
     [Setting("Target condition", Hint = "How close the enemy is to going down. When off, the wound figure stays.", SubGroup = "Health")]
@@ -89,13 +101,19 @@ public sealed class Settings
     [Setting("Your bar's height", Hint = "Percentage from the top.", Min = 5, Max = 95, Step = 1, SubGroup = "Health")]
     public int CleanBarHeight { get; set; } = 93;
 
-    [Setting("Size", Hint = "Size of bars, labels and figures, as a percentage.", Min = 60, Max = 160, Step = 10, SubGroup = "Health")]
+    [Setting("Size of the bars", Hint = "Percentage: bars, wound figures and the name of the target, on top of the size of the interface.", Min = 60, Max = 160, Step = 10, SubGroup = "Health")]
     public int HealthSize { get; set; } = 100;
 
-    [Setting("Who attacks you", Hint = "Red arrows around the crosshair towards attackers off the screen.", SubGroup = "Interaction")]
+    [Setting("Who attacks you", Hint = "Red arrows around the crosshair towards attackers off the screen.", SubGroup = "Combat")]
     public bool ShowThreats { get; set; } = true;
 
-    [Setting("Interaction distance", Hint = "How far the Interact key reaches; the character walks up by itself.", Min = 20, Max = 300, Step = 10, SubGroup = "Interaction")]
+    [Setting("Hit marker", Hint = "The crosshair flashes when your target is hit, by you or by a companion.", SubGroup = "Combat")]
+    public bool HitMarker { get; set; } = true;
+
+    [Setting("Left click attacks", Hint = "On a hostile under the crosshair. On your own characters it does nothing, so you never switch by accident. When off, the click selects as in the base game.", SubGroup = "Combat")]
+    public bool ClickAttacks { get; set; } = true;
+
+    [Setting("Interaction distance", Hint = "How far the Interact key reaches; the character walks up by itself. 10 is one metre, so 100 is 10 metres.", Min = 20, Max = 300, Step = 10, SubGroup = "Interaction")]
     public int Reach { get; set; } = 100;
 
     [Setting("Stop on release", Hint = "Stops the character as soon as you release the keys.", SubGroup = "Movement")]

@@ -29,7 +29,9 @@ sealed class SquadWatch
         for (int slot = 0; slot < table.HighWater; slot++)
             if (table.Cold(slot) is { IsPlayer: true } cold && factions.Contains(cold.Faction))
                 mates[table.IdOf(slot)] = new(Read(cold), FirstAidSystem.MedkitAtHand(cold), cold.Medical is { Crawling: true },
-                    cold.OrderQueue.Front is { } front && Follows(front.Row));
+                    cold.OrderQueue.Front is { } front && Follows(front.Row),
+                    // A cinquantesimi: per la barra di un compagno basta, e in rete non si rimanda tutto mentre guarisce.
+                    MathF.Round(FightWatch.HoldOf(cold) * 50) / 50);
         return mates;
     }
 

@@ -8,8 +8,10 @@ using Meitou.Modding;
 using Meitou.Simulation;
 using Meitou.Simulation.Carrying;
 using Meitou.Simulation.Combat;
+using Meitou.Simulation.Factions;
 using Meitou.Simulation.FirstAid;
 using Meitou.Simulation.Movement;
+using Meitou.Simulation.Movement.Formations;
 using Meitou.Simulation.Player;
 
 namespace MeitouDirectControl;
@@ -41,6 +43,11 @@ sealed class Companions(Controller control, Settings settings, FightWatch fights
 
     /// <summary>L'ordine e' per tutti, chiunque sia sotto il mirino.</summary>
     public void AimAtNobody() => _aimed = null;
+
+    /// <summary>Sotto il mirino c'e' un compagno che puo' ricevere ordini.</summary>
+    public bool AimsAtMate(PlayerInterface player) =>
+        Controller.Character(player.Session.CurrentSnapshot, _aimed) is { } aimed && Controller.Character(player.Session.CurrentSnapshot, control.Who) is { } self
+        && Able(aimed) && Mates(player, self).Any(c => c.Id == aimed.Id);
 
     /// <summary>Il punto a terra sotto il mirino.</summary>
     public Vector3? Ground => _ground;
@@ -362,6 +369,46 @@ sealed class Companions(Controller control, Settings settings, FightWatch fights
         player.Say(new OrdersCommand(Ids(who), CharacterOrders.Passive, on) { Tick = player.Session.CommandTick });
         frame.Notify($"Passive {(on ? "on" : "off")}: {Names(who)}");
     }
+
+    #region Formazione
+
+    static readonly SquadFormation[] s_formations = [SquadFormation.Random, SquadFormation.Military, SquadFormation.Caravan];
+
+    /// <summary>
+    /// La formazione di adesso e la prossima. Le forme per squadra ci sono solo con le due opzioni del gioco accese (Formation drag e Advanced
+    /// squad formations); altrimenti il gioco tiene una sola formazione per tutta la fazione.
+    /// </summary>
+    static (string Now, string Next, SimCommand Order)? Formed(PlayerInterface player, CharacterSnapshot self)
+    {
+        var snapshot = player.Session.CurrentSnapshot;
+        long tick = player.Session.CommandTick;
+        if (player is { FormationDrag: true, SquadFormations: true })
+        {
+            if (snapshot.PlayerSquads.FirstOrDefault(s => s.Members.Contains(self.Id)) is not { } mine) return null;
+            var shapes = Enum.GetValues<FormationShape>();
+            var next = shapes[(Array.IndexOf(shapes, mine.Shape) + 1) % shapes.Length];
+            return ($"{mine.Shape}", $"{next}", new SquadShapeCommand(mine.Id, Shape: next) { Tick = tick });
+        }
+        // Un valore sconosciuto per il gioco vale Random.
+        int now = Math.Max(0, Array.IndexOf(s_formations, (SquadFormation)snapshot.FactionFormation));
+        var then = s_formations[(now + 1) % s_formations.Length];
+        return ($"{s_formations[now]}", $"{then}", new SquadFormationCommand(then) { Tick = tick });
+    }
+
+    public string Formations(PlayerInterface player, CharacterSnapshot self) => Formed(player, self) is var (now, next, _) ? $"{now} > {next}" : "";
+
+    public void Formation(ModFrame frame, PlayerInterface player, CharacterSnapshot self)
+    {
+        if (Formed(player, self) is not var (_, next, order)) return;
+        player.Say(order);
+        // Il gioco la dispone dietro al capo della squadra, o dietro a chi il capo segue.
+        var snapshot = player.Session.CurrentSnapshot;
+        var leader = Controller.Character(snapshot, snapshot.PlayerSquads.FirstOrDefault(s => s.Members.Contains(self.Id))?.Leader);
+        bool behind = leader is null || leader.Id == self.Id || squad.Of(leader.Id)?.Of == self.Id;
+        frame.Notify(behind ? $"Formation: {next}" : $"Formation: {next}  -  to line up behind you, {leader!.Name} has to follow you");
+    }
+
+    #endregion
 
     /// <summary>Un ordine nuovo cancella quello di seguire: lo si rimette in coda, cosi' finito il compito il compagno torna da solo.</summary>
     void ThenFollow(PlayerInterface player, List<CharacterSnapshot> who, CharacterId? except = null)

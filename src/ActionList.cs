@@ -9,8 +9,8 @@ sealed record ActionRow(string Caption, string Chance, bool Hostile, Action Give
 /// </summary>
 sealed class ActionList
 {
-    /// <summary>Per quanti secondi si tiene premuto per confermare un'azione ostile.</summary>
-    public const float HoldSeconds = 0.5f;
+    /// <summary>Per quanti secondi si tiene premuto per confermare un'azione ostile; lo decide un'opzione, una sola per tutto il mod.</summary>
+    public static float HoldSeconds { get; set; } = 0.5f;
 
     bool _wasDown = true, _holding;
     float _held, _scroll;

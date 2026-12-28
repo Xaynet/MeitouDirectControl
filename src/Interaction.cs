@@ -208,6 +208,36 @@ sealed class Interaction(Controller control, Settings settings, FightWatch fight
 
     public void Wheel(float steps) => _list?.Wheel(steps);
 
+    /// <summary>Il personaggio che si vede sotto il mirino, non chi sta dietro un muro o una cassa.</summary>
+    public CharacterSnapshot? Pointed(PlayerInterface player)
+    {
+        player.Picking.BeginShared();
+        try
+        {
+            return player.Picking.PickAt(player.Mouse).Kind == WorldPicking.Picked.Character && player.Picking.PickWhereAt(player.Mouse, _ => true) is { } hit
+                ? Controller.Character(player.Session.CurrentSnapshot, hit.Id) : null;
+        }
+        finally
+        {
+            player.Picking.EndShared();
+        }
+    }
+
+    /// <summary>
+    /// Il clic sinistro mentre si guida: su un ostile attacca, su uno dei propri non fa niente, perche' selezionarlo vorrebbe dire passare a guidarlo.
+    /// Vero se il gioco non lo deve vedere.
+    /// </summary>
+    public bool Click()
+    {
+        if (!settings.ClickAttacks || !control.LookLocked || control.Host is not { } host || Pointed(host.Player) is not { } who) return false;
+        if (host.Player.PointerPanel.StandingHostile(who))
+        {
+            if (!Busy) control.Threats.Clicked = who.Id;
+            return true;
+        }
+        return host.Player.IsViewers(who);
+    }
+
     /// <summary>Chiude la lista senza fare niente; falso se non era aperta.</summary>
     public bool CloseList()
     {
@@ -365,13 +395,14 @@ sealed class Interaction(Controller control, Settings settings, FightWatch fight
         DrawTarget(controls, player);
         DrawOwn(controls, player);
         var centre = new Vector2(MathF.Round(player.Width / 2f), MathF.Round(player.Height / 2f));
-        float s = MathF.Max(1, player.UiScale);
+        float s = control.Scale(player);
         if (_list is { } list)
         {
             DrawList(controls, list, centre, s, KeyName(host));
             return;
         }
         if (control.Wheel.Open) return;
+        if (settings.HitMarker) HitMark(controls, centre, s);
         if (settings.EdgeNotice && control.Blocked is var blocked and not BlockReason.None)
             Text(controls, "blocked", blocked == BlockReason.Steep ? "Too steep" : "Blocked", centre.X, centre.Y - 46 * s, s, s_ink with { W = 0.75f });
         if (PlayingDead(player) is not null)
@@ -524,7 +555,8 @@ sealed class Interaction(Controller control, Settings settings, FightWatch fight
         }
     }
 
-    float Scale(PlayerInterface player) => MathF.Max(1, player.UiScale) * settings.HealthSize / 100f;
+    /// <summary>La scala delle barre: quella di tutto il mod per quella scelta per loro.</summary>
+    public float Scale(PlayerInterface player) => control.Scale(player) * settings.HealthSize / 100f;
 
     /// <summary>
     /// La tenuta del personaggio controllato, in basso al centro, con i pannelli del gioco nascosti e solo quando c'e' qualcosa da sapere.
@@ -595,7 +627,7 @@ sealed class Interaction(Controller control, Settings settings, FightWatch fight
     };
 
     /// <summary>Dal grigio chiaro di una parte sana al giallo, all'arancio e al rosso.</summary>
-    static Vector4 Tint(float health)
+    public static Vector4 Tint(float health)
     {
         Vector4 well = new(0.72f, 0.74f, 0.68f, 0.95f), yellow = new(0.93f, 0.8f, 0.25f, 0.95f), orange = new(0.93f, 0.5f, 0.15f, 0.95f);
         return health switch
@@ -644,6 +676,21 @@ sealed class Interaction(Controller control, Settings settings, FightWatch fight
         Bar(controls, "right", centre.X + gap, centre.Y - thick / 2, length, thick, aim.Colour);
         Bar(controls, "up", centre.X - thick / 2, centre.Y - gap - length, thick, length, aim.Colour);
         Bar(controls, "down", centre.X - thick / 2, centre.Y + gap, thick, length, aim.Colour);
+    }
+
+    /// <summary>Quattro tratti in diagonale che si spengono subito: il bersaglio ha preso un colpo.</summary>
+    void HitMark(List<UiControl> controls, Vector2 centre, float s)
+    {
+        const double seconds = 0.25;
+        if (fights.LandedAt == 0 || Stopwatch.GetElapsedTime(fights.LandedAt).TotalSeconds is var age && age > seconds) return;
+        float side = MathF.Max(2, MathF.Round(2 * s)), fade = 1 - (float)(age / seconds);
+        for (int corner = 0; corner < 4; corner++)
+            for (int step = 0; step < 4; step++)
+            {
+                float off = MathF.Round(8 * s) + step * side;
+                Plate(controls, $"hit-{corner}-{step}", centre.X + (corner % 2 == 0 ? off : -off) - side / 2, centre.Y + (corner < 2 ? off : -off) - side / 2,
+                    side, side, s_ink with { W = fade });
+            }
     }
 
     /// <summary>Un rettangolo pieno con un bordo scuro, leggibile anche sulla sabbia chiara.</summary>

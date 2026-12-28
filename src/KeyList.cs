@@ -8,29 +8,33 @@ namespace MeitouDirectControl;
 /// <summary>L'elenco dei tasti a sinistra della ruota: quelli scelti dal giocatore, dove li ha cambiati.</summary>
 sealed class KeyList
 {
-    /// <summary>Un tasto e cosa fa; senza <paramref name="Key"/> e con <paramref name="Usual"/> vuoto e' il titolo di un gruppo.</summary>
-    sealed record Line(string Text, string Usual = "", ModKeyAction? Key = null);
+    /// <summary>
+    /// Un tasto e cosa fa; senza <paramref name="Key"/> e con <paramref name="Usual"/> vuoto e' il titolo di un gruppo. Con
+    /// <paramref name="Shown"/> c'e' solo quando un'opzione lo vuole.
+    /// </summary>
+    sealed record Line(string Text, string Usual = "", ModKeyAction? Key = null, Func<bool>? Shown = null);
 
-    readonly List<Line> _lines = [];
+    readonly List<Line> _all = [];
 
-    public void Title(string text) => _lines.Add(new(text));
+    public void Title(string text) => _all.Add(new(text));
 
     /// <summary>Con <paramref name="usual"/> il tasto che vale finche' il giocatore non ne sceglie uno; senza, l'azione puo' non averne.</summary>
-    public void Add(string text, ModKeyAction? key, string usual = "not set") => _lines.Add(new(text, usual, key));
+    public void Add(string text, ModKeyAction? key, string usual = "not set", Func<bool>? shown = null) => _all.Add(new(text, usual, key, shown));
 
     /// <summary>Tra il bordo dello schermo e <paramref name="right"/>, rimpicciolito se non ci sta; il fondo e' a <paramref name="bottom"/>.</summary>
     public void Draw(List<UiControl> controls, GameHost host, float right, float bottom, float s)
     {
         const float wide = 350, line = 21, edge = 10;
+        var lines = _all.FindAll(l => l.Shown?.Invoke() != false);
         float margin = 8 * s;
-        s *= MathF.Min(1, MathF.Min((right - margin) / (wide * s), (bottom - margin) / ((_lines.Count * line + edge * 2) * s)));
+        s *= MathF.Min(1, MathF.Min((right - margin) / (wide * s), (bottom - margin) / ((lines.Count * line + edge * 2) * s)));
         if (s <= 0) return;
-        float width = wide * s, row = line * s, pad = edge * s, height = _lines.Count * row + pad * 2, x = right - width, y = bottom - height;
+        float width = wide * s, row = line * s, pad = edge * s, height = lines.Count * row + pad * 2, x = right - width, y = bottom - height;
         Interaction.Plate(controls, "keys", x, y, width, height, Interaction.s_plate);
         y += pad;
-        for (int i = 0; i < _lines.Count; i++, y += row)
+        for (int i = 0; i < lines.Count; i++, y += row)
         {
-            var (text, usual, key) = _lines[i];
+            var (text, usual, key, _) = lines[i];
             if (usual.Length == 0)
             {
                 Cell($"title-{i}", text, 0, wide - edge * 2, s_title);

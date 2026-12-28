@@ -409,27 +409,27 @@ var sword = new InventoryItemView(3, "rec-1", "Sciabola è", "hip", 1, 2, 6, 1, 
 };
 var bread = new InventoryItemView(0, "rec-2", "Pane", "main", 0, 0, 1, 1, 12, 0.5f, 0);
 var sent = new LootViews([
-    new(new(4, 2), new CharacterId(9, 1), 0, true, [new(sword, true, 0.25f), new(bread, false, null)]),
+    new(new(4, 2), new CharacterId(9, 1), 0, true, [new(sword, true, 0.25f), new(bread, false, null)]) { Load = new Burden(31.4f, 40) },
     new(new(5, 1), "box:12", 0, false, []),
 ]);
 var got = Wire(w => LootWire.Write(w, sent), LootWire.ReadViews);
 Check("il loot arriva uguale", got.All.Count == 2 && got.All.Zip(sent.All).All(p => p.First.Who == p.Second.Who && p.First.Holder.Equals(p.Second.Holder)
-    && p.First.Theft == p.Second.Theft && p.First.Items.SequenceEqual(p.Second.Items)));
+    && p.First.Theft == p.Second.Theft && p.First.Load == p.Second.Load && p.First.Items.SequenceEqual(p.Second.Items)));
 Check("si puo' smettere di guardare", Wire(w => LootWire.WriteHolder(w, null), LootWire.ReadHolder) is null);
 
 // Lo scontro e i compagni.
 var hurt = new Condition([new(BodySlot.Head, "Head", 0.5f, false, 0.2f), new(BodySlot.LeftArm, "Braccio", 0, true, null)], 0.8f, "Blood", true, false, "Crawling", true);
 var whole = new Condition([], 1, "Oil", false, true, null, false);
-var watch = new WatchViews([new(new(1, 1), new CharacterId(2, 3), hurt, whole, [new(2, 3), new(7, 1)], 4, 12.5f, new(8, 1)), new(new(5, 1), null, whole, null, [], 0, 0, null)],
+var watch = new WatchViews([new(new(1, 1), new CharacterId(2, 3), hurt, whole, [new(2, 3), new(7, 1)], 4, 12.5f, new(8, 1), 6), new(new(5, 1), null, whole, null, [], 0, 0, null)],
     new Dictionary<CharacterId, MateState>
     {
-        [new(1, 1)] = new(null, true, false, false), [new(8, 1)] = new(new Stance(new(1, 1), true, false), false, true, true),
+        [new(1, 1)] = new(null, true, false, false, 0.52f), [new(8, 1)] = new(new Stance(new(1, 1), true, false), false, true, true),
         [new(9, 1)] = new(new Stance(new(8, 1), false, true), false, false, false),
     });
 var seen = Wire(w => WatchWire.Write(w, watch), WatchWire.Read);
 Check("lo scontro arriva uguale", seen.Fights.Count == 2 && seen.Fights.Zip(watch.Fights).All(p => p.First.Who == p.Second.Who && p.First.Target == p.Second.Target
-    && p.First.By.SequenceEqual(p.Second.By) && p.First.Blows == p.Second.Blows && p.First.Slowest == p.Second.Slowest && p.First.Damage == p.Second.Damage && Alike(p.First.Own, p.Second.Own) && Alike(p.First.Foe, p.Second.Foe)));
-Check("i compagni arrivano uguali", seen.Mates.Count == 3 && seen.Mates.All(m => watch.Mates[m.Key] == m.Value));
+    && p.First.By.SequenceEqual(p.Second.By) && p.First.Blows == p.Second.Blows && p.First.Slowest == p.Second.Slowest && p.First.Damage == p.Second.Damage && p.First.Landed == p.Second.Landed && Alike(p.First.Own, p.Second.Own) && Alike(p.First.Foe, p.Second.Foe)));
+Check("i compagni arrivano uguali", seen.Mates.Count == 3 && seen.Mates.All(m => watch.Mates[m.Key] with { Hold = 0 } == m.Value with { Hold = 0 } && Close(watch.Mates[m.Key].Hold, m.Value.Hold)));
 bool Alike(Condition? a, Condition? b) => a is null || b is null ? a is null && b is null
     : a.State == b.State && a.BloodName == b.BloodName
         && a.Bleeding == b.Bleeding && a.Animal == b.Animal && a.Hungry == b.Hungry && Close(a.BloodHold, b.BloodHold) && a.Parts.Count == b.Parts.Count
@@ -518,6 +518,80 @@ Check("lontani dalla strada la si lascia", TrailWalk.Along(zigzag, new(30, 15, 2
         Check($"il gioco accetta il tasto {key.Groups[1].Value}", key.Groups[2].Value.Trim().Length > 0 && key.Groups[2].Value.Length <= 48
             && System.Text.RegularExpressions.Regex.IsMatch(key.Groups[1].Value, "^[A-Za-z0-9_.-]{1,48}$"));
     Check("nessun nome di tasto ripetuto", keys.Select(k => k.Groups[1].Value.ToLowerInvariant()).Distinct().Count() == keys.Count);
+}
+
+// Il peso dopo la raccolta: i livelli sono quelli della finestra dell'inventario.
+{
+    Check("a mani vuote non si pesa", new Burden(0, 40).Tier == BurdenTier.Weightless && new Burden(0, 0).Tier == BurdenTier.Weightless);
+    Check("alla portata si va ancora a piena velocita'", new Burden(40, 40).Factor == 1);
+    Check("al doppio si dimezza circa", new Burden(80, 40).Factor is > 0.47f and < 0.48f && new Burden(80, 40).Tier == BurdenTier.Heavy);
+    Check("troppo e' troppo", new Burden(2000, 40).Tier == BurdenTier.Overloaded);
+    Check("prendere puo' cambiare livello", new Burden(50, 40).Tier == BurdenTier.Lightweight && new Burden(50, 40).With(15).Tier == BurdenTier.Moderate);
+    Check("o lasciarlo com'e'", new Burden(50, 40).With(1).Tier == BurdenTier.Lightweight && new Burden(50, 40).With(-5).Weight == 50);
+}
+
+// La riga di un compagno.
+{
+    Check("chi sta bene non dice niente", MateCard.Of(new(1)) == new MateCard("", 1, MateGrade.Well));
+    Check("un graffio non conta", MateCard.Of(new(0.96f)).Grade == MateGrade.Well && MateCard.Of(new(0.9f)).Grade == MateGrade.Hurt);
+    Check("a terra la barra e' vuota e si vede quanto manca", MateCard.Of(new(0.5f, Down: true, Ko: 102.7f)) == new MateCard("Down  1:42", 0, MateGrade.Down));
+    Check("senza un tempo si dice solo che e' a terra", MateCard.Of(new(0, Down: true)).Note == "Down" && MateCard.Of(new(0, Down: true, Carried: true, Ko: 9)).Note == "Carried");
+    Check("chi si finge morto non e' svenuto", MateCard.Of(new(0.4f, Down: true, PlayingDead: true, Ko: 5)) == new MateCard("Playing dead", 0.4f, MateGrade.Down));
+    Check("sanguinare viene prima di combattere", MateCard.Of(new(0.8f, Bleeding: true, Fighting: true)) == new MateCard("Bleeding", 0.8f, MateGrade.Bad));
+    Check("vicino a cedere e' urgente anche senza altro", MateCard.Of(new(0.2f)).Grade == MateGrade.Bad && MateCard.Of(new(-1)).Share == 0);
+    Check("prima chi sta peggio", MateGrade.Down < MateGrade.Bad && MateGrade.Bad < MateGrade.Hurt && MateGrade.Hurt < MateGrade.Well && MateGrade.Well < MateGrade.Far);
+}
+
+// Il viaggio automatico.
+{
+    var goal = new Vector2(3000, 0);
+    Journey Trip() => new(goal, 300, default, 0);
+    JourneyEnd Going(Journey trip, float speed, long ticks, Func<long, bool>? walking = null, bool idle = true, float lag = 0)
+    {
+        for (long t = 0; t <= ticks; t++)
+            if (trip.Step(new(speed * t / 30, 0), t, walking?.Invoke(t) ?? true, idle, lag) is not JourneyEnd.None and var end) return end;
+        return JourneyEnd.None;
+    }
+    Check("si arriva", Going(Trip(), 100, 2000) == JourneyEnd.Arrived);
+    Check("ma non prima del tempo", Going(Trip(), 100, 800) == JourneyEnd.None);
+    Check("fermi troppo a lungo si rinuncia", Going(Trip(), 0, 700) == JourneyEnd.Blocked);
+    Check("una zona che si carica si aspetta", Going(Trip(), 0, 590) == JourneyEnd.None);
+    Check("l'ordine ha il tempo di partire", Going(Trip(), 0, 80, _ => false) == JourneyEnd.None && Going(Trip(), 0, 100, _ => false) == JourneyEnd.Blocked);
+    Check("in rete ne ha di piu'", Going(Trip(), 0, 100, _ => false, lag: 20) == JourneyEnd.None);
+    Check("un attimo di ripensamento non conta", Going(Trip(), 100, 600, t => t is < 200 or > 220) == JourneyEnd.None);
+    Check("finito prima della meta non si passa", Going(Trip(), 100, 600, t => t < 200) == JourneyEnd.Blocked);
+    Check("un altro ordine prende il posto", Going(Trip(), 100, 600, t => t < 200, idle: false) == JourneyEnd.Replaced);
+    var moving = Trip();
+    Check("all'inizio non si sa quanto manca", moving.Seconds(1000, 1) is null);
+    Going(moving, 100, 600);
+    Check("poi si'", moving.Seconds(6000, 1) is > 59 and < 61 && moving.Seconds(6000, 2) is > 29 and < 31 && moving.Seconds(6000, 0) is null);
+    Check("la strada e' piu' lunga della linea retta", Journey.Length(default, new(300, 400), []) == 500
+        && Journey.Length(default, new(300, 400), [new(300, 9, 0), new(300, 9, 400)]) == 700 && Journey.Length(default, new(300, 400), [new(300, 0, 0)]) == 700);
+    Check("il tempo si dice al minuto", Journey.TimeText(20) == "less than a minute" && Journey.TimeText(170) == "about 3 min" && Journey.TimeText(4810) == "about 1 h 20 min");
+}
+
+// La scala delle scritte.
+{
+    Check("al cento per cento e' quella del gioco", ControlMath.HudScale(1.5f, 100, 1080) == 1.5f && ControlMath.HudScale(0.5f, 100, 1080) == 1);
+    Check("si puo' rimpicciolire", ControlMath.HudScale(1, 60, 1080) == 0.6f);
+    Check("ingrandendo non si esce dallo schermo", ControlMath.HudScale(1, 160, 1080) == 1.6f && ControlMath.HudScale(1, 160, 768) == 1.2f);
+    Check("ma mai sotto quella del gioco", ControlMath.HudScale(2, 160, 720) == 2);
+}
+
+// Le immagini della ruota: una voce senza la sua icona, o un'icona fuori dal foglio, in gioco si vede solo come un buco.
+{
+    static string Root([System.Runtime.CompilerServices.CallerFilePath] string file = "") => Path.Combine(Path.GetDirectoryName(file)!, "..");
+    string wheel = File.ReadAllText(Path.Combine(Root(), "src", "QuickWheel.cs")), art = File.ReadAllText(Path.Combine(Root(), "art", "wheel.py"));
+    string pages = wheel[wheel.IndexOf("s_pages =")..wheel.IndexOf("static void Overview")], drawn = art[art.IndexOf("PAGES = (")..art.IndexOf("ROW =")];
+    int[] entries = [.. pages.Replace("\r", "").Split("        [\n").Skip(1).Select(p =>
+        System.Text.RegularExpressions.Regex.Count(p[..p.IndexOf("        ]")], "(?m)^            (new\\(\"|s_\\w+,)"))];
+    int[] icons = [.. System.Text.RegularExpressions.Regex.Matches(drawn, "\\(((?:\\w+, )+\\w+)\\)").Select(m => m.Groups[1].Value.Split(", ").Length)];
+    Check("ogni voce della ruota ha la sua icona", entries.Length == 3 && entries.SequenceEqual(icons));
+    using var png = new BinaryReader(File.OpenRead(Path.Combine(Root(), "mod", "wheel.png")));
+    png.BaseStream.Position = 16;
+    int Side() => System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.ReadBytes(4));
+    int across = Side(), high = Side();
+    Check("e sta tutta nel foglio", across == 2560 && high == 640 * 3 + 128 * 2 && (icons.Sum() + 19) / 20 <= 2);
 }
 
 // Il passo di gruppo.

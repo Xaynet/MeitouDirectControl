@@ -176,10 +176,18 @@ static class Patches
         return false;
     }
 
-    /// <summary>Con la lista o la ruota aperta il tasto destro la chiude, il sinistro spunta i compagni, e nessun clic arriva al mondo.</summary>
+    /// <summary>Con la lista o la ruota aperta il tasto destro la chiude, il sinistro spunta i compagni, e nessun clic arriva al mondo; altrimenti il
+    /// sinistro su un nemico attacca.</summary>
     static bool BeforeMouseDown(MouseButton button, ref bool __result)
     {
-        if (!s_control.Interaction.ListOpen && !s_control.Wheel.Open) return true;
+        if (!s_control.Interaction.ListOpen && !s_control.Wheel.Open)
+        {
+            // Il tasto destro da' un ordine suo: si ferma il viaggio prima, cosi' vale quello anche quando il gioco non fa niente.
+            if (button == MouseButton.Right && s_control.Host is { } host) s_control.Travel.Halt(host.Player.Say, host.Player.Session.CommandTick);
+            if (button != MouseButton.Left || !s_control.Interaction.Click()) return true;
+            __result = true;
+            return false;
+        }
         if (button == MouseButton.Right && !s_control.Interaction.CloseList()) s_control.Wheel.Close();
         else if (button == MouseButton.Left) s_control.Wheel.Click();
         __result = true;

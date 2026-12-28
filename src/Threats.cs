@@ -22,20 +22,31 @@ sealed class Threats(Controller control, Settings settings, FightWatch fights)
     /// <summary>L'azione da tasti del mod; senza un tasto scelto dal giocatore vale Q.</summary>
     public ModKeyAction? Key { get; set; }
 
+    /// <summary>Il nemico su cui si e' appena cliccato.</summary>
+    public CharacterId? Clicked { get; set; }
+
     public void Step(ModFrame frame)
     {
         if (control.Host is not { } host) return;
+        var clicked = Clicked;
+        Clicked = null;
         bool down = !(frame.ModalOpen || frame.TextInputFocused || frame.DialogueOpen)
             && Interaction.KeyHeld(host, Key, Meitou.Game.Host.Input.Key.Q);
         bool fell = down && !_down;
         _down = down;
-        if (!fell || !control.LookLocked || control.Interaction.ListOpen || control.Wheel.Open || control.Who is not { } who) return;
+        if (!fell && clicked is null || !control.LookLocked || control.Interaction.ListOpen || control.Wheel.Open || control.Who is not { } who) return;
 
         var player = host.Player;
         if (Controller.Character(frame.Snapshot, who) is not { } self) return;
         if (!self.Conscious)
         {
             frame.Notify(control.Interaction.WhyDown(host, self), error: true);
+            return;
+        }
+
+        if (clicked is { } chosen)
+        {
+            if (fights.TargetOf(who) != chosen && Controller.Character(frame.Snapshot, chosen) is { Conscious: true } picked) Attack(player, who, picked);
             return;
         }
 
@@ -46,9 +57,14 @@ sealed class Threats(Controller control, Settings settings, FightWatch fights)
             frame.Notify(current is null ? "No enemy nearby" : "No other enemy nearby");
             return;
         }
+        Attack(player, who, foe);
+    }
+
+    void Attack(PlayerInterface player, CharacterId who, CharacterSnapshot foe)
+    {
         control.YieldToOrder();
-        control.LockTo(id);
-        player.Say(new AttackOrder([who], id) { Tick = player.Session.CommandTick, Picked = true, Defensive = foe.FightsPlayer });
+        control.LockTo(foe.Id);
+        player.Say(new AttackOrder([who], foe.Id) { Tick = player.Session.CommandTick, Picked = true, Defensive = foe.FightsPlayer });
     }
 
     /// <summary>Prima chi ti attacca, poi gli ostili in vista; a parita', dal piu' vicino. Mai chi non e' ostile.</summary>
@@ -94,7 +110,7 @@ sealed class Threats(Controller control, Settings settings, FightWatch fights)
         var snapshot = player.Session.CurrentSnapshot;
         if (Controller.Character(snapshot, who) is not { } self) return;
 
-        float s = MathF.Max(1, player.UiScale), radius = MathF.Max(player.Height * 0.21f, control.Wheel.Open ? 190 * s : 0);
+        float s = control.Scale(player), radius = MathF.Max(player.Height * 0.21f, control.Wheel.Open ? 190 * s : 0);
         var centre = new Vector2(player.Width, player.Height) / 2;
         int drawn = 0;
         foreach (var c in snapshot.Characters)

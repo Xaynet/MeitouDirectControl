@@ -269,8 +269,21 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
         };
     }
 
-    /// <summary>Le righe sotto l'immagine grande: posto, peso e quanto rende per l'uno e per l'altro.</summary>
-    List<(string Label, string Value, Vector4 Colour)> Facts(InventoryItemView item, long? value)
+    /// <summary>Le righe sotto l'immagine grande: posto, peso, quanto rende per l'uno e per l'altro, e quanto si porterebbe dopo averlo preso.</summary>
+    List<(string Label, string Value, Vector4 Colour)> Facts(InventoryItemView item, long? value, Burden? load)
+    {
+        var facts = Worth(item, value);
+        if (!settings.LoadAfter || load is not { } now) return facts;
+        var after = now.With(item.Weight);
+        // Il livello si scrive solo quando cambia: e' l'avviso. Dal carico medio in poi si rallenta parecchio, e li' diventa rosso.
+        bool changes = after.Tier != now.Tier;
+        var ink = !changes ? new Vector4(0.95f, 0.93f, 0.85f, 0.95f) : after.Tier >= BurdenTier.Heavy ? Interaction.Red : s_fair;
+        facts.Add(("Load", $"{LootPick.Short(now.Weight)} > {LootPick.Short(after.Weight)} kg", ink));
+        if (changes) facts.Add(("Becomes", after.Tier.ToString(), ink));
+        return facts;
+    }
+
+    List<(string Label, string Value, Vector4 Colour)> Worth(InventoryItemView item, long? value)
     {
         var ink = new Vector4(0.95f, 0.93f, 0.85f, 0.95f);
         var facts = new List<(string, string, Vector4)>();
@@ -303,7 +316,7 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
         if (side + big * s <= player.Width)
         {
             var item = shown.Items[Math.Clamp(_pick.Selected, 0, total - 1)];
-            var facts = Facts(item.View, values[Math.Clamp(_pick.Selected, 0, total - 1)]);
+            var facts = Facts(item.View, values[Math.Clamp(_pick.Selected, 0, total - 1)], shown.Load);
             Interaction.Plate(controls, "loot-big", side, y, big * s, (130 + 20 * facts.Count) * s, Interaction.s_plate);
             for (int i = 0; i < facts.Count; i++)
             {

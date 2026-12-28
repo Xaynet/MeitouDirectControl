@@ -159,15 +159,19 @@ def swords(d, s, im):
         poly(d, g([(108, 12), (106, 30), (44, 92), (34, 82), (92, 20)]))
         line(d, g([(24, 72), (54, 102)]), 9); line(d, g([(36, 90), (20, 106)]), 11)
 
+def wing(d, s, im):
+    for x, y in ((64, 24), (40, 58), (88, 58), (16, 92), (112, 92)): d.ellipse(s(x - 13, y - 13, x + 13, y + 13), fill=WHITE)
+
 # Le pagine della ruota, nell'ordine di s_pages in src/QuickWheel.cs.
 PAGES = ((cross, shield, pin, flag, hammer, bow, horn, eye),
-         (follow, shield, hourglass, goto, swords, kit, buoy, flag),
+         (follow, shield, hourglass, goto, swords, kit, buoy, flag, wing),
          (bag, bars, folded, flask, people, book, buoy, kit, pick, fast))
-sheet = Image.new("RGBA", (CELL * 4, CELL * len(PAGES) + ICON), CLEAR)
+ROW = CELL * 4 // ICON      # icone per riga
+sheet = Image.new("RGBA", (CELL * 4, CELL * len(PAGES) + ICON * 2), CLEAR)
 at = 0
 for row, icons in enumerate(PAGES):
     for i, part in enumerate((ring, wedge, arc, tip)): sheet.paste(part(len(icons)), (i * CELL, row * CELL))
     for draw in icons:
-        sheet.paste(icon(draw), (at * ICON, CELL * len(PAGES)))
+        sheet.paste(icon(draw), (at % ROW * ICON, CELL * len(PAGES) + at // ROW * ICON))
         at += 1
 sheet.save(os.path.join(os.path.dirname(__file__), "..", "mod", "wheel.png"), optimize=True)

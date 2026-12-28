@@ -25,7 +25,7 @@ sealed class CleanHud(Controller control)
             _last = null;   // al ritorno si mostrano di nuovo
             return;
         }
-        float s = MathF.Max(1, player.UiScale), margin = 18 * s, width = 420 * s, bottom = player.Height - 34 * s;
+        float s = control.Scale(player), margin = 18 * s, width = 420 * s, bottom = player.Height - 34 * s;
 
         double speed = player.Session.Simulation.Speed;
         long money = player.Viewer.Money;

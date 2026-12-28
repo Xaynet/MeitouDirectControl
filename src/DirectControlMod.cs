@@ -23,7 +23,8 @@ public sealed class DirectControlMod : IMod
 
         var toggle = context.AddKeyAction("toggle", "Direct control: on or off", control.Toggle, Key.G);
         var speed = context.AddKeyAction("walk", "Direct control: walk, jog, run or group", control.ToggleWalk, Key.Z);
-        var autorun = context.AddKeyAction("autorun", "Direct control: autorun", control.ToggleAutorun, Key.U);
+        // Il tocco e il tasto tenuto si distinguono solo guardandolo: lo legge Travel.
+        var autorun = control.Travel.Key = context.AddKeyAction("autorun", "Direct control: autorun (hold: travel)", _ => { }, Key.U);
         var lockOn = context.AddKeyAction("lockon", "Direct control: lock on target", control.ToggleLockOn, Key.N);
         var shoulder = context.AddKeyAction("shoulder", "Direct control: switch shoulder", control.NextShoulder, Binding.Of(Key.X).With(KeyModifiers.Shift));
         var sneak = context.AddKeyAction("sneak", "Direct control: sneak", control.ToggleSneak, Binding.Of(Key.C).With(KeyModifiers.Shift));
@@ -42,17 +43,21 @@ public sealed class DirectControlMod : IMod
         control.Command.Key = context.AddKeyAction("command", "Direct control: command companions (V)", _ => { });
         control.Command.SwitchKey = context.AddKeyAction("next-character", "Direct control: next character (X)", _ => { });
 
+        control.Ping.Key = context.AddKeyAction("ping", "Direct control: ping (middle mouse)", _ => { });
+
         // L'elenco accanto alla ruota. I tasti del loot stanno gia' scritti sotto la sua lista.
         var keys = control.Wheel.Keys;
         keys.Title("Move");
         keys.Add("Speed: walk, jog, run, group", speed);
-        keys.Add("Auto-run", autorun);
+        keys.Add("Auto-run (hold: go to place ahead)", autorun);
         keys.Add("Sneak", sneak);
         keys.Add("Switch shoulder", shoulder);
         keys.Add("Lock on target", lockOn);
         keys.Title("Act");
         keys.Add("Interact (hold: more actions)", control.Interaction.Key, "E");
         keys.Add("Attack next target", control.Threats.Key, "Q");
+        keys.Add("Attack who you aim at", null, "Left click", () => settings.ClickAttacks);
+        keys.Add("Ping where you aim", control.Ping.Key, "Middle mouse");
         keys.Title("Companions");
         keys.Add("Order at crosshair (hold: follow me)", control.Command.Key, "V");
         keys.Add("Next character", control.Command.SwitchKey, "X");

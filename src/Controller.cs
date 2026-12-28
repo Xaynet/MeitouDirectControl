@@ -111,9 +111,27 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
     {
         if (_target is not null) _target = id;
     }
-    bool _drawFailed;
+    bool _drawFailed, _drawTold, _greeted, _voiceTold;
 
-    /// <summary>Disegna mirino e scritte; un errore le spegne e finisce nel log, senza fermare il gioco.</summary>
+    /// <summary>Quanto ingrandire cio' che disegna il mod.</summary>
+    public float Scale(PlayerInterface player) => ControlMath.HudScale(player.UiScale, settings.HudSize, player.Height);
+
+    /// <summary>Il ping sul punto mirato.</summary>
+    public Ping Ping => _ping ??= new Ping(this);
+
+    Ping? _ping;
+
+    /// <summary>Il viaggio automatico verso un luogo della bussola.</summary>
+    public Travel Travel => _travel ??= new Travel(this, fights, squad);
+
+    Travel? _travel;
+
+    /// <summary>Come stanno i compagni, con l'interfaccia pulita.</summary>
+    MateStrip Mates => _strip ??= new MateStrip(this, settings, squad);
+
+    MateStrip? _strip;
+
+    /// <summary>Disegna mirino e scritte; un errore le spegne fino alla prossima partita caricata, e lo si dice, senza fermare il gioco.</summary>
     public void DrawInteraction(List<UiControl> controls)
     {
         if (_drawFailed) return;
@@ -125,11 +143,13 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
             if (LookLocked) Threats.Draw(controls, _host.Player);
             Compass.Draw(controls, _host.Player);
             if (LookLocked) Wheel.Draw(controls, _host.Player);
+            Travel.Draw(controls, _host.Player);
+            Mates.Draw(controls, _host.Player);
             (_cleanHud ??= new CleanHud(this)).Draw(controls, _host.Player);
         }
         catch (Exception e)
         {
-            _drawFailed = true;
+            (_drawFailed, _drawTold) = (true, false);
             controls.RemoveRange(before, controls.Count - before);
             context.Log($"crosshair turned off after an error: {e}");
         }
@@ -140,7 +160,11 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
     /// <summary>
     /// Lascia al personaggio l'ordine appena dato: i tasti di movimento gia' premuti non lo annullano, serve lasciarli e premerli di nuovo.
     /// </summary>
-    public void YieldToOrder() => (_yield, _moving, _autorun) = (true, false, false);
+    public void YieldToOrder()
+    {
+        Travel.Drop();
+        (_yield, _moving, _autorun) = (true, false, false);
+    }
 
     #region Tasti
 
@@ -161,7 +185,9 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
         }
         _active = true;
         _placed = false;
-        frame.Notify($"Direct control {s_version}: on");
+        // La prima volta si dice anche dove trovare il resto.
+        frame.Notify($"Direct control {s_version}: on" + (_greeted ? "" : $"  -  hold [{Interaction.KeyName(frame._host, Wheel.Key, "Tab")}] for actions and keys"));
+        _greeted = true;
     }
 
     public void ToggleCleanUi(ModKeyContext key)
@@ -205,10 +231,7 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
         if (Engaged && _who is { } id) key.Enqueue(new OrdersCommand([id], CharacterOrders.Sneak) { Tick = key.Tick });
     }
 
-    public void ToggleAutorun(ModKeyContext key)
-    {
-        if (Engaged) _autorun = !_autorun;
-    }
+    public void ToggleAutorun() => _autorun = !_autorun;
 
     /// <summary>Destra, sinistra, centro.</summary>
     public void NextShoulder(ModKeyContext key)
@@ -248,6 +271,15 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
             _who = _target = null;
             _floor = null;
             Squad.Reset();
+            Mates.Reset();
+            Travel.Drop();
+            (_drawFailed, _voiceTold) = (false, false);
+        }
+        ActionList.HoldSeconds = settings.HoldSeconds;
+        if (_drawFailed && !_drawTold)
+        {
+            _drawTold = true;
+            frame.Notify("Direct control: its display stopped after an error (see log.txt). It comes back when you load a game", error: true);
         }
 
         // Prima di cambiare personaggio: i compagni di quello di prima si leggono da qui.
@@ -273,12 +305,27 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
         Threats.Step(frame);
         Wheel.Step(frame);
         Command.Step(frame);
+        Ping.Step(frame);
+        if (c is not null) Travel.Step(frame, c);
         if (!engaged) return;
+        WarnAboutVoice(frame);
 
         _host.Player.Follow = null;   // la visuale e' del mod: quella del gioco le toglierebbe il bersaglio
         Squad.Watch(frame, _host.Player, c!);
         ShowFloor(frame, c!);
         Move(frame, c!);
+    }
+
+    /// <summary>In rete il tasto che comanda i compagni e' anche quello per parlare: lo si dice una volta a partita, se e' davvero cosi'.</summary>
+    void WarnAboutVoice(ModFrame frame)
+    {
+        if (_voiceTold || !_host!.Player.Chat.OnServer) return;
+        _voiceTold = true;
+        if (!_host.Config.VoiceChatEnabled || _host.Config.VoiceActivation) return;
+        var bindings = _host.Session.Bindings;
+        var talk = bindings.Get(InputAction.PushToTalk);
+        bool same = Interaction.Rebound(_host, Command.Key) is { } own ? bindings.Get(own).Any(talk.Contains) : talk.Contains(Binding.Of(Key.V));
+        if (same) frame.Notify($"[{Interaction.KeyName(_host, Command.Key, "V")}] commands companions and is also push to talk: change one on the Controls page", error: true);
     }
 
     void Move(ModFrame frame, CharacterSnapshot c)
@@ -289,6 +336,8 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
         float right = typing ? 0 : Axis(InputAction.MoveRight, InputAction.MoveLeft);
         if (_yield && (forward != 0 || right != 0)) return;
         _yield = false;
+        // Lo si tratta come un movimento gia' in corso: se di la' non si passa, o lasciando il tasto, ci si ferma invece di proseguire il viaggio.
+        if ((forward != 0 || right != 0) && Travel.Drop()) _moving = true;
         if (forward != 0) _autorun = false;
         if (_autorun && !typing) forward = 1;
 
@@ -432,6 +481,7 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
     void TurnOff(Action<SimCommand> enqueue)
     {
         if (_moving) Halt(enqueue);
+        Travel.Halt(enqueue, context.Tick);
         if (Engaged && _host is not null) _host.Player.Follow = _who;   // il gioco continua a seguire lo stesso personaggio
         _active = _autorun = _yield = Engaged = LookLocked = CleanView = false;
         _target = null;
@@ -613,6 +663,7 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
         if (selected.Count > 0 && selected[0] != _who && Character(frame.Snapshot, selected[0]) is { IsPlayer: true } lead && !Dead(lead))
         {
             if (_moving) Halt(context.Enqueue);
+            Travel.Halt(context.Enqueue, context.Tick);
             if (_who is { } before && _host is { } host)
             {
                 Squad.HandOver(host.Player, before, lead.Id);

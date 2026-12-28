@@ -5,15 +5,16 @@ namespace MeitouDirectControl;
 /// <summary>Chi segue un compagno, anche se prima deve finire altro; con <paramref name="Job"/> e' un lavoro fisso, che riprende da solo.</summary>
 sealed record Stance(CharacterId Of, bool Guard, bool Job);
 
-/// <summary>Un personaggio del giocatore: chi segue, se ha un kit per curare e se striscia (allora non puo' portare nessuno); <paramref name="Follows"/>: seguire e' cio' che fa adesso.</summary>
-sealed record MateState(Stance? Stance, bool Kit, bool Crawling, bool Follows);
+/// <summary>Un personaggio del giocatore: chi segue, se ha un kit per curare e se striscia (allora non puo' portare nessuno); <paramref name="Follows"/>: seguire e' cio' che fa adesso. <paramref name="Hold"/>: quanto manca perche' svenga, come <see cref="Condition.Hold"/>.</summary>
+sealed record MateState(Stance? Stance, bool Kit, bool Crawling, bool Follows, float Hold = 1);
 
 /// <summary>
 /// Lo scontro di <paramref name="Who"/>: chi attacca, chi lo attacca, come stanno lui e il suo bersaglio. <paramref name="Blows"/> conta i colpi
 /// subiti, <paramref name="Damage"/> e' l'ultimo. <paramref name="Slowest"/>: chi detta il passo di gruppo, null se non lo segue nessuno.
+/// <paramref name="Landed"/> conta i colpi presi dai suoi bersagli, da chiunque.
 /// </summary>
 sealed record FightView(CharacterId Who, CharacterId? Target, Condition? Own, Condition? Foe, IReadOnlyList<CharacterId> By, int Blows, float Damage,
-    CharacterId? Slowest);
+    CharacterId? Slowest, int Landed = 0);
 
 /// <summary>Gli scontri dei personaggi che i giocatori stanno guidando, e i loro compagni; pubblicati con il mondo.</summary>
 sealed record WatchViews(IReadOnlyList<FightView> Fights, IReadOnlyDictionary<CharacterId, MateState> Mates);
@@ -35,6 +36,7 @@ static class WatchWire
             w.Write(fight.Blows);
             w.Write(fight.Damage);
             Write(w, fight.Slowest);
+            w.Write(fight.Landed);
         }
         w.Write(views.Mates.Count);
         foreach (var (id, mate) in views.Mates)
@@ -43,6 +45,7 @@ static class WatchWire
             w.Write((byte)((mate.Kit ? 1 : 0) | (mate.Crawling ? 2 : 0) | (mate.Follows ? 4 : 0) | (mate.Stance is null ? 0 : 8)
                 | (mate.Stance is { Guard: true } ? 16 : 0) | (mate.Stance is { Job: true } ? 32 : 0)));
             if (mate.Stance is { } stance) LootWire.Write(w, stance.Of);
+            WriteShare(w, mate.Hold);
         }
     }
 
@@ -56,7 +59,7 @@ static class WatchWire
             Condition? own = ReadCondition(r), foe = ReadCondition(r);
             var by = new List<CharacterId>();
             for (int count = r.ReadInt32(); count > 0; count--) by.Add(LootWire.ReadId(r));
-            fights.Add(new FightView(who, target, own, foe, by, r.ReadInt32(), r.ReadSingle(), ReadMaybeId(r)));
+            fights.Add(new FightView(who, target, own, foe, by, r.ReadInt32(), r.ReadSingle(), ReadMaybeId(r), r.ReadInt32()));
         }
         var mates = new Dictionary<CharacterId, MateState>();
         for (int left = r.ReadInt32(); left > 0; left--)
@@ -64,7 +67,7 @@ static class WatchWire
             var id = LootWire.ReadId(r);
             int flags = r.ReadByte();
             var stance = (flags & 8) != 0 ? new Stance(LootWire.ReadId(r), (flags & 16) != 0, (flags & 32) != 0) : null;
-            mates[id] = new MateState(stance, (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0);
+            mates[id] = new MateState(stance, (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0, ReadShare(r));
         }
         return new WatchViews(fights, mates);
     }

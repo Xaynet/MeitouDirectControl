@@ -65,6 +65,7 @@ sealed class QuickWheel(Controller control, Settings settings, Companions squad)
             new("Medic", "Treats the wounded nearby: needs a kit, and you standing still", Do: (wheel, frame, player, _) => wheel.Squad.Medic(frame, player)),
             new("Carry", "Picks up a downed ally, or puts them down", Do: (wheel, frame, player, _) => wheel.Squad.Carry(frame, player)),
             new("Passive", "Never attacks first, only defends", Do: (wheel, frame, player, _) => wheel.Squad.Passive(frame, player)),
+            new("Formation", "How the squad lines up while it follows: picks the next one", Do: (wheel, frame, player, self) => wheel.Squad.Formation(frame, player, self)),
         ], Squad: true),
         new("Menus",
         [
@@ -106,7 +107,7 @@ sealed class QuickWheel(Controller control, Settings settings, Companions squad)
     WheelPick? _pick;
     CharacterId? _patient;
     bool _down, _mates, _next, _previous;
-    int _page;
+    int _page, _last;   // quella aperta e l'ultima scelta dal giocatore
     float _scroll;
 
     /// <summary>L'azione da tasti del mod; senza un tasto scelto dal giocatore vale Tab.</summary>
@@ -134,14 +135,17 @@ sealed class QuickWheel(Controller control, Settings settings, Companions squad)
         {
             if (control.LookLocked && down) return;
             _pick = null;
-            if (control.LookLocked && pick.Chosen is { } chosen) Give(frame, host.Player, s_pages[_page].Entries[chosen]);
+            if (!control.LookLocked || pick.Chosen is not { } chosen) return;
+            _last = _page;
+            Give(frame, host.Player, s_pages[_page].Entries[chosen]);
         }
         else if (fell && control.LookLocked && !control.Interaction.Busy)
         {
-            Show(0);
             _patient = Patient(host.Player, frame.Snapshot);
             squad.Aim(host.Player);
             _mates = Controller.Character(frame.Snapshot, control.Who) is { } self && Companions.Mates(host.Player, self).Any();
+            // Puntando un compagno si vuole quasi sempre comandarlo; altrimenti si riparte da dove si era.
+            Show(squad.AimsAtMate(host.Player) ? Array.FindIndex(s_pages, p => p.Squad) : Has(_last) ? _last : 0);
         }
     }
 
@@ -153,7 +157,7 @@ sealed class QuickWheel(Controller control, Settings settings, Companions squad)
     {
         _scroll += steps;
         if (MathF.Abs(_scroll) < 1) return;
-        Show(Next(_scroll < 0 ? 1 : -1));
+        Show(_last = Next(_scroll < 0 ? 1 : -1));
     }
 
     /// <summary>La pagina dei compagni c'e' solo quando se ne ha uno.</summary>
@@ -249,8 +253,9 @@ sealed class QuickWheel(Controller control, Settings settings, Companions squad)
 
     #region Disegno
 
-    /// <summary>Le misure di wheel.png, come le scrive art/wheel.py: una riga di celle grandi per pagina, poi una di icone.</summary>
-    const float Cell = 640, Icon = 128, SheetWidth = Cell * 4, SheetHeight = Cell * 3 + Icon;
+    /// <summary>Le misure di wheel.png, come le scrive art/wheel.py: una riga di celle grandi per pagina, poi due di icone.</summary>
+    const float Cell = 640, Icon = 128, SheetWidth = Cell * 4, SheetHeight = Cell * 3 + Icon * 2;
+    const int IconsInRow = (int)(SheetWidth / Icon);
 
     /// <summary>Le celle grandi: l'anello, e le tre parti disegnate in alto che si girano verso la voce.</summary>
     enum Part { Ring, Wedge, Arc, Tip }
@@ -265,7 +270,7 @@ sealed class QuickWheel(Controller control, Settings settings, Companions squad)
     {
         if (_pick is not { } pick || Controller.Character(player.Session.CurrentSnapshot, control.Who) is not { } self) return;
 
-        float s = MathF.Max(1, player.UiScale), size = MathF.Round(330 * s);
+        float s = control.Scale(player), size = MathF.Round(330 * s);
         var centre = new Vector2(MathF.Round(player.Width / 2f), MathF.Round(player.Height / 2f));
         int? chosen = pick.Chosen;
         var entries = s_pages[_page].Entries;
@@ -282,7 +287,7 @@ sealed class QuickWheel(Controller control, Settings settings, Companions squad)
             var at = centre + pick.Way(i) * 113 * s;
             float icon = MathF.Round(34 * s);
             Image(controls, $"icon-{i}", new(MathF.Round(at.X - icon / 2), MathF.Round(at.Y - 7 * s - icon / 2), icon, icon),
-                new((firstIcon + i) * Icon, Cell * 3, Icon, Icon), 0, ink);
+                new((firstIcon + i) % IconsInRow * Icon, Cell * 3 + (firstIcon + i) / IconsInRow * Icon, Icon, Icon), 0, ink);
             Interaction.Text(controls, $"wheel-name-{i}", entries[i].Name, at.X, at.Y + 10 * s, s * 0.7f, ink, 90 * s);
         }
         if (s_pages[_page].Squad && control.Host is { } host)
@@ -321,6 +326,7 @@ sealed class QuickWheel(Controller control, Settings settings, Companions squad)
         string About(Entry entry) => entry.Name switch
         {
             "Attack" => squad.Foe(player)?.Name ?? "no enemy",
+            "Formation" => squad.Formations(player, self),
             "Carry" => squad.Load(player) is var load && load.Loaded.Count > 0 ? "put down" : load.Fallen?.Name ?? "nobody down",
             _ => Companions.Crowd(listeners),
         };

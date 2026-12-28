@@ -22,5 +22,8 @@
     <Compile Include="../src/TrailWalk.cs" />
     <Compile Include="../src/GroupPace.cs" />
     <Compile Include="../src/Party.cs" />
+    <Compile Include="../src/Burden.cs" />
+    <Compile Include="../src/MateCard.cs" />
+    <Compile Include="../src/Journey.cs" />
   </ItemGroup>
 </Project>

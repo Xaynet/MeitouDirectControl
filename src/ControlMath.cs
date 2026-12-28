@@ -6,6 +6,16 @@ namespace MeitouDirectControl;
 public static class ControlMath
 {
     /// <summary>
+    /// La scala delle scritte: quella del gioco per la scelta del giocatore. Ingrandendo ci si ferma dove la ruota e gli elenchi non
+    /// starebbero piu' nello schermo, ma mai sotto la scala del gioco.
+    /// </summary>
+    public static float HudScale(float game, int percent, float height)
+    {
+        float usual = MathF.Max(1, game), wanted = usual * percent / 100f;
+        return wanted <= usual ? wanted : MathF.Min(wanted, MathF.Max(usual, height / 640f));
+    }
+
+    /// <summary>
     /// Se <paramref name="point"/>, il punto guardato, e' a portata di mano di chi sta in <paramref name="feet"/>. Conta la distanza in piano: di un
     /// animale grosso si guarda il dorso, che sta metri sopra i piedi di chi gli e' accanto.
     /// </summary>

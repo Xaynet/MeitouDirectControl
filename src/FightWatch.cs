@@ -38,6 +38,9 @@ sealed class FightWatch
 
     public Blow? LastBlow { get; private set; }
 
+    /// <summary>Quando il bersaglio ha preso l'ultimo colpo, da chiunque; zero se mai.</summary>
+    public long LandedAt { get; private set; }
+
     public static void Register(ModContext context)
     {
         context.RegisterCommand("watch-fight", new WatchCodec(), MayWatch);
@@ -70,6 +73,7 @@ sealed class FightWatch
         if (ReferenceEquals(now, _view)) return;
         // Il primo sguardo a qualcuno non e' un colpo, nemmeno se ne ha gia' presi.
         if (now is not null && _view is { } before && before.Who == now.Who && now.Blows > before.Blows) LastBlow = new Blow(now.Who, now.Damage);
+        if (now is not null && _view is { } old && old.Who == now.Who && now.Landed > old.Landed) LandedAt = Stopwatch.GetTimestamp();
         (_view, _by) = (now, now is { By.Count: > 0 } ? [.. now.By] : s_nobody);
     }
 
@@ -108,6 +112,24 @@ sealed class FightWatch
         public WatchViews Read(BinaryReader reader) => WatchWire.Read(reader);
     }
 
+    /// <summary>Quanto manca perche' svenga, senza sapere per colpa di cosa.</summary>
+    public static float HoldOf(CharacterCold cold)
+    {
+        if (cold.Medical is not { } medical) return 1;
+        float faint = FaintOf(medical), least = BloodHold(cold, medical);
+        foreach (var part in medical.Parts)
+            if (part.IsVital) least = MathF.Min(least, PartHold(part, faint));
+        return least;
+    }
+
+    static float FaintOf(MedicalState medical) => medical._legKoKnown ? medical.LegKoPoint : 0;
+
+    static float PartHold(HealthPart part, float faint) => Condition.Share(part.Flesh - part.Stun + part.Rig, faint, part.MaxHp);
+
+    static float BloodHold(CharacterCold cold, MedicalState medical) => cold.Race is { } race
+        ? Condition.Share(medical.Blood, medical.BloodKoBelow,
+            MedicalState.BloodCapacity(race, cold.Stats?.Strength ?? 50, medical.HasStatsObject, medical.ScaleK, medical.ScaleZ)) : 1;
+
     sealed class Reader : IPausedCommandHandler, ISnapshotSource
     {
         /// <summary>Sotto questi punti persi in un tick e' una ferita che peggiora, non un colpo.</summary>
@@ -125,6 +147,8 @@ sealed class FightWatch
             public int Blows;
             public float Damage;
             public CharacterId? Target;
+            public float? TargetHealth;
+            public int Landed;
             public IReadOnlyList<CharacterId> Group = [];
         }
 
@@ -168,6 +192,7 @@ sealed class FightWatch
             foreach (var watcher in _watchers.Values)
             {
                 changed |= Hit(world, watcher);
+                changed |= Land(world, watcher);   // prima di guardare il bersaglio: il colpo che lo stende chiude anche l'attacco
                 changed |= watcher.Target != TargetIn(world, watcher.Who);
             }
             // Per il resto sei volte al secondo bastano agli occhi.
@@ -194,10 +219,11 @@ sealed class FightWatch
             var factions = new HashSet<int>();
             foreach (var watcher in _watchers.Values)
             {
-                watcher.Target = TargetIn(world, watcher.Who);
+                var target = TargetIn(world, watcher.Who);
+                if (target != watcher.Target) (watcher.Target, watcher.TargetHealth) = (target, null);
                 if (table.TryResolveNext(watcher.Who, out int own) && table.Cold(own) is { } cold) factions.Add(cold.Faction);
                 fights.Add(new FightView(watcher.Who, watcher.Target, Look(world, watcher.Who), Look(world, watcher.Target), by[watcher.Who],
-                    watcher.Blows, watcher.Damage, slowest.GetValueOrDefault(watcher)));
+                    watcher.Blows, watcher.Damage, slowest.GetValueOrDefault(watcher), watcher.Landed));
             }
             _views = new WatchViews(fights, SquadWatch.Read(world, factions));
         }
@@ -237,18 +263,32 @@ sealed class FightWatch
         /// <summary>A ogni tick, perche' un colpo toglie tutto in una volta: e' cosi' che si distingue dal sangue perso.</summary>
         static bool Hit(World world, Watcher watcher)
         {
-            if (!world.Characters.TryResolveNext(watcher.Who, out int slot) || world.Characters.Cold(slot)?.Medical is not { } medical)
-            {
-                watcher.Health = null;
-                return false;
-            }
-            float health = 0;
-            foreach (var part in medical.Parts) health += part.Flesh - part.Stun;
-            float lost = (watcher.Health ?? health) - health;
-            watcher.Health = health;
+            float lost = Lost(world, watcher.Who, ref watcher.Health);
             if (lost < LeastBlow) return false;
             (watcher.Blows, watcher.Damage) = (watcher.Blows + 1, lost);
             return true;
+        }
+
+        static bool Land(World world, Watcher watcher)
+        {
+            if (watcher.Target is not { } target || Lost(world, target, ref watcher.TargetHealth) < LeastBlow) return false;
+            watcher.Landed++;
+            return true;
+        }
+
+        /// <summary>I punti ferita persi dall'ultima lettura; zero alla prima.</summary>
+        static float Lost(World world, CharacterId who, ref float? known)
+        {
+            if (!world.Characters.TryResolveNext(who, out int slot) || world.Characters.Cold(slot)?.Medical is not { } medical)
+            {
+                known = null;
+                return 0;
+            }
+            float health = 0;
+            foreach (var part in medical.Parts) health += part.Flesh - part.Stun;
+            float lost = (known ?? health) - health;
+            known = health;
+            return lost;
         }
 
         static CharacterId? TargetIn(World world, CharacterId who) =>
@@ -261,7 +301,7 @@ sealed class FightWatch
 
         static Condition Read(CharacterCold cold, MedicalState medical)
         {
-            float faint = medical._legKoKnown ? medical.LegKoPoint : 0;
+            float faint = FaintOf(medical);
             bool chest = false;
             var parts = new List<PartCondition>(medical.Parts.Count);
             foreach (var part in medical.Parts)
@@ -270,18 +310,12 @@ sealed class FightWatch
                 chest |= slot == BodySlot.Chest;
                 float health = part.MaxHp > 0 ? Math.Clamp((part.Flesh - part.Stun) / part.MaxHp, 0, 1) : 0;
                 bool gone = part.Limb is LimbState.Stump or LimbState.Crushed || (part.IsLeg ? part.LegDown(faint) : part.IsDown);
-                float? hold = part.IsVital ? Condition.Share(part.Flesh - part.Stun + part.Rig, faint, part.MaxHp) : null;
+                float? hold = part.IsVital ? PartHold(part, faint) : null;
                 parts.Add(new PartCondition(slot, NameOf(slot, part.Template.Name), health, gone, hold));
             }
 
-            float blood = 1;
-            if (cold.Race is { } race)
-            {
-                float full = MedicalState.BloodCapacity(race, cold.Stats?.Strength ?? 50, medical.HasStatsObject, medical.ScaleK, medical.ScaleZ);
-                blood = Condition.Share(medical.Blood, medical.BloodKoBelow, full);
-            }
             string? state = medical.Dead ? "Dead" : medical.Unconscious ? "Unconscious" : medical.Crawling ? "Crawling" : null;
-            return new Condition(parts, blood, cold.Race is { IsRobot: true } ? "Oil" : "Blood", !medical.Dead && medical.Bleeding > 0,
+            return new Condition(parts, BloodHold(cold, medical), cold.Race is { IsRobot: true } ? "Oil" : "Blood", !medical.Dead && medical.Bleeding > 0,
                 cold.Animal is not null, state, medical.Hunger < 1 && cold.Race is { HungerRate: > 0 });
         }
 
