@@ -49,7 +49,7 @@ sealed class Ping(Controller control)
     {
         if (control.Interaction.Pointed(player) is { } who)
         {
-            if (player.PointerPanel.StandingHostile(who)) return (PingKind.Target, who.Position, $"attack {who.Name}");
+            if (Interaction.StandingHostile(player, who)) return (PingKind.Target, who.Position, $"attack {who.Name}");
             if (player.IsViewers(who) && who.Down) return (PingKind.Medic, who.Position, $"help {who.Name}");
             return (PingKind.Rally, who.Position, who.Name);
         }

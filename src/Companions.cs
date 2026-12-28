@@ -279,7 +279,7 @@ sealed class Companions(Controller control, Settings settings, FightWatch fights
     public CharacterSnapshot? Foe(PlayerInterface player)
     {
         var snapshot = player.Session.CurrentSnapshot;
-        if (Controller.Character(snapshot, _aimed) is { } aimed && player.PointerPanel.StandingHostile(aimed)) return aimed;
+        if (Controller.Character(snapshot, _aimed) is { } aimed && Interaction.StandingHostile(player, aimed)) return aimed;
         return Controller.Character(snapshot, fights.TargetOf(control.Who)) is { Conscious: true } mine && !player.IsViewers(mine) ? mine : null;
     }
 

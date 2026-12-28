@@ -208,6 +208,9 @@ sealed class Interaction(Controller control, Settings settings, FightWatch fight
 
     public void Wheel(float steps) => _list?.Wheel(steps);
 
+    /// <summary>Un nemico in piedi, di un'altra fazione. Il gioco aveva lo stesso metodo, tolto in Meitou 0.56.</summary>
+    public static bool StandingHostile(PlayerInterface player, CharacterSnapshot c) => !player.IsViewers(c) && c.Conscious && c.HostileToPlayer;
+
     /// <summary>Il personaggio che si vede sotto il mirino, non chi sta dietro un muro o una cassa.</summary>
     public CharacterSnapshot? Pointed(PlayerInterface player)
     {
@@ -230,7 +233,7 @@ sealed class Interaction(Controller control, Settings settings, FightWatch fight
     public bool Click()
     {
         if (!settings.ClickAttacks || !control.LookLocked || control.Host is not { } host || Pointed(host.Player) is not { } who) return false;
-        if (host.Player.PointerPanel.StandingHostile(who))
+        if (StandingHostile(host.Player, who))
         {
             if (!Busy) control.Threats.Clicked = who.Id;
             return true;

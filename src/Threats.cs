@@ -73,7 +73,7 @@ sealed class Threats(Controller control, Settings settings, FightWatch fights)
         var attackers = fights.AttackersOf(self.Id);
         return [.. snapshot.Characters
             .Where(c => c.Id != self.Id && c.Conscious && !c.IsPlayer
-                && (attackers.Contains(c.Id) || (player.PointerPanel.StandingHostile(c) && Near(c, self) && Seen(player, c))))
+                && (attackers.Contains(c.Id) || (Interaction.StandingHostile(player, c) && Near(c, self) && Seen(player, c))))
             .OrderBy(c => attackers.Contains(c.Id) ? 0 : 1)
             .ThenBy(c => Vector3.DistanceSquared(c.Position, self.Position))
             .Select(c => c.Id)];
