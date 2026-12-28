@@ -9,8 +9,11 @@ using Meitou.Simulation.Network;
 
 namespace MeitouDirectControl;
 
-/// <summary>Il giocatore guida <paramref name="Who"/> e vuole sapere del suo scontro; con <paramref name="On"/> falso non piu'. Vale anche in pausa.</summary>
-sealed record WatchFight(CharacterId Who, bool On) : SimCommand, IPausedCommand;
+/// <summary>
+/// Il giocatore guida <paramref name="Who"/> e vuole sapere del suo scontro; con <paramref name="On"/> falso non piu'. <paramref name="Group"/> e'
+/// il suo gruppo, per la velocita' di gruppo: vuoto, chiunque lo segua. Vale anche in pausa.
+/// </summary>
+sealed record WatchFight(CharacterId Who, bool On, IReadOnlyList<CharacterId> Group) : SimCommand, IPausedCommand;
 
 /// <summary>
 /// Chi sta attaccando davvero il personaggio controllato, e come stanno i due. Il gioco non lo pubblica per l'interfaccia, quindi lo legge un sistema del mondo, che
@@ -25,6 +28,7 @@ sealed class FightWatch
     static readonly HashSet<CharacterId> s_nobody = [];
 
     CharacterId? _asked;
+    IReadOnlyList<CharacterId> _group = [];
     long _askedAt;
     FightView? _view;
     HashSet<CharacterId> _by = s_nobody;
@@ -40,13 +44,16 @@ sealed class FightWatch
         context.RegisterSnapshotExtra("watch", new ViewsCodec());
     }
 
-    /// <summary>Il personaggio da seguire, una volta a fotogramma; null per nessuno.</summary>
-    public void Follow(PlayerInterface player, CharacterId? who)
+    /// <summary>Chi detta il passo di gruppo a chi si guida, che puo' essere lui stesso; null se non lo segue nessuno.</summary>
+    public CharacterId? Slowest => _view?.Slowest;
+
+    /// <summary>Il personaggio da seguire e il suo gruppo, una volta a fotogramma; null per nessuno.</summary>
+    public void Follow(PlayerInterface player, CharacterId? who, IReadOnlyList<CharacterId> group)
     {
-        if (who == _asked && (who is null || Stopwatch.GetElapsedTime(_askedAt).TotalSeconds < RepeatSeconds)) return;
+        if (who == _asked && ReferenceEquals(group, _group) && (who is null || Stopwatch.GetElapsedTime(_askedAt).TotalSeconds < RepeatSeconds)) return;
         var teller = who ?? _asked!.Value;
-        (_asked, _askedAt) = (who, Stopwatch.GetTimestamp());
-        player.Say(new WatchFight(teller, who is not null) { Tick = player.Session.CommandTick });
+        (_asked, _askedAt, _group) = (who, Stopwatch.GetTimestamp(), group);
+        player.Say(new WatchFight(teller, who is not null, group) { Tick = player.Session.CommandTick });
     }
 
     public static WatchViews? ViewsOf(WorldSnapshot snapshot)
@@ -88,9 +95,10 @@ sealed class FightWatch
         {
             LootWire.Write(writer, command.Who);
             writer.Write(command.On);
+            WatchWire.WriteIds(writer, command.Group);
         }
 
-        public WatchFight Read(BinaryReader reader, long tick) => new(LootWire.ReadId(reader), reader.ReadBoolean()) { Tick = tick };
+        public WatchFight Read(BinaryReader reader, long tick) => new(LootWire.ReadId(reader), reader.ReadBoolean(), WatchWire.ReadIds(reader)) { Tick = tick };
     }
 
     sealed class ViewsCodec : ISnapshotExtraCodec<WatchViews>
@@ -117,9 +125,14 @@ sealed class FightWatch
             public int Blows;
             public float Damage;
             public CharacterId? Target;
+            public IReadOnlyList<CharacterId> Group = [];
         }
 
+        /// <summary>Il nome del limite di velocita' tra quelli dei mod.</summary>
+        const string CapKey = "MeitouDirectControl.pace";
+
         readonly SortedDictionary<int, Watcher> _watchers = [];   // per giocatore
+        readonly HashSet<CharacterId> _capped = [];
         WatchViews? _views;
 
         public void Inputs(World world, IReadOnlyList<SimCommand> commands)
@@ -137,6 +150,11 @@ sealed class FightWatch
                         changed = true;
                     }
                     known.At = world.Tick;
+                    if (!known.Group.SequenceEqual(watch.Group))
+                    {
+                        known.Group = watch.Group;
+                        changed = true;
+                    }
                 }
             }
             if (changed) Refresh(world);
@@ -160,6 +178,7 @@ sealed class FightWatch
 
         void Refresh(World world)
         {
+            var slowest = KeepPace(world);
             if (_watchers.Count == 0)
             {
                 _views = null;
@@ -178,9 +197,41 @@ sealed class FightWatch
                 watcher.Target = TargetIn(world, watcher.Who);
                 if (table.TryResolveNext(watcher.Who, out int own) && table.Cold(own) is { } cold) factions.Add(cold.Faction);
                 fights.Add(new FightView(watcher.Who, watcher.Target, Look(world, watcher.Who), Look(world, watcher.Target), by[watcher.Who],
-                    watcher.Blows, watcher.Damage));
+                    watcher.Blows, watcher.Damage, slowest.GetValueOrDefault(watcher)));
             }
             _views = new WatchViews(fights, SquadWatch.Read(world, factions));
+        }
+
+        /// <summary>
+        /// Con la velocita' di gruppo tiene chi si guida al passo del piu' lento che lo segue; in combattimento il gioco ignora il limite. Dice chi e'
+        /// il piu' lento anche con le altre velocita'.
+        /// </summary>
+        Dictionary<Watcher, CharacterId?> KeepPace(World world)
+        {
+            var table = world.Characters;
+            var slowest = new Dictionary<Watcher, CharacterId?>();
+            var held = new HashSet<CharacterId>();
+            foreach (var watcher in _watchers.Values)
+            {
+                if (!table.TryResolveNext(watcher.Who, out int own) || table.Cold(own) is not { } cold) continue;
+                var at = table.Next[own].Position;
+                var followers = new List<GroupPace.Mover>();
+                for (int slot = 0; slot < table.HighWater; slot++)
+                    if (table.Cold(slot) is { IsPlayer: true, InCombat: false, Running: { Task: CharacterTask.Follow } run } mate && run.Target == watcher.Who
+                        && mate.Medical is not ({ Incapacitated: true } or { Crawling: true }) && mate.CarriedBy.IsNone
+                        && table.IdOf(slot) is var id && (watcher.Group.Count == 0 || watcher.Group.Contains(id)))
+                        followers.Add(new(id, table.Next[slot].MaxSpeed, System.Numerics.Vector3.Distance(table.Next[slot].Position, at)));
+                if (GroupPace.Of(new(watcher.Who, table.Next[own].MaxSpeed, 0), followers) is not { } pace) continue;
+                slowest[watcher] = pace.Slowest;
+                if (cold.RunSpeed != SpeedMode.Group || pace.Cap is not { } cap) continue;
+                cold.SpeedCaps.Set(CapKey, cap);
+                held.Add(watcher.Who);
+            }
+            foreach (var id in _capped)
+                if (!held.Contains(id) && table.TryResolveNext(id, out int slot)) table.Cold(slot)?.SpeedCaps.Remove(CapKey);
+            _capped.Clear();
+            _capped.UnionWith(held);
+            return slowest;
         }
 
         /// <summary>A ogni tick, perche' un colpo toglie tutto in una volta: e' cosi' che si distingue dal sangue perso.</summary>

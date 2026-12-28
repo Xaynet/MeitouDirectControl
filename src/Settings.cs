@@ -47,6 +47,9 @@ public sealed class Settings
     [Setting("Compass", Hint = "At the top: directions, known places, your map markers and your companions.", SubGroup = "Interface")]
     public bool Compass { get; set; } = true;
 
+    [Setting("Key list", Hint = "The mod's keys, to the left of the action wheel.", SubGroup = "Interface")]
+    public bool KeyList { get; set; } = true;
+
     [Setting("Crosshair", Hint = "A crosshair at the centre of the screen instead of the cursor.", SubGroup = "Interaction")]
     public bool Crosshair { get; set; } = true;
 

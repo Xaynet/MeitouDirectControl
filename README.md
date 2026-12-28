@@ -2,7 +2,7 @@
 
 A mod for [MeitouClient](https://github.com/VlcekM/MeitouClient) (Kenshi): move your character with WASD, with the camera locked in third person behind them.
 
-> **Version 0.19.0.** Requires MeitouClient >= 0.46.2. Feedback and bug reports are appreciated: open an [issue](https://github.com/Xaynet/MeitouDirectControl/issues).
+> **Version 0.20.0.** Requires MeitouClient >= 0.46.2. Feedback and bug reports are appreciated: open an [issue](https://github.com/Xaynet/MeitouDirectControl/issues).
 
 ## Installation
 
@@ -23,19 +23,19 @@ If something goes wrong, the mod's messages are in `log.txt`, next to the Meitou
 | Facing a body or a container | A list of the contents appears, with each item's icon and sell value: wheel to scroll, E takes the item, R takes everything except worn gear, F opens the full game window, T opens the other actions. If it is theft the list is red and the keys do the same things, but E, R and F have to be held |
 | List open | Wheel or W / S to scroll, E to confirm; Esc, right click or A / D to cancel |
 | Q | Attacks the next target: first whoever is attacking you, then hostiles in sight within 30 metres |
-| Tab (held) | Action wheel: move the mouse towards an entry and release; the mouse wheel changes page. *Orders*: Heal, Block, Hold, Passive, Jobs, Ranged, Taunt, Sneak. *Companions* (only if you have squad mates): Follow, Guard, Wait, Go there, Attack, Medic, Carry, Passive; next to it is a roster of your companions and what they are doing, and Q / E choose who gets the orders. *Menus*: Inventory, Stats, Map, Tech, Squad, Wiki, Rescue, Medic, Prospect, Speed. Releasing in the centre, Esc or right click cancels |
-| V | Orders your companions to act on what you point at: an enemy, they attack; a mine or machine, they work it; a construction site, they build it; a downed ally, one picks them up; a companion, they follow or wait; the ground, they go there. Held, everyone goes back to following you |
+| Tab (held) | Action wheel: move the mouse towards an entry and release; the mouse wheel changes page. *Orders*: Heal, Block, Hold, Passive, Jobs, Ranged, Taunt, Sneak. *Companions* (only if you have squad mates): Follow, Guard, Wait, Go there, Attack, Medic, Carry, Passive; next to it is a roster of your companions and what they are doing, where Q / E move through the names and a left click selects or deselects one. *Menus*: Inventory, Stats, Map, Tech, Squad, Wiki, Rescue, Medic, Prospect, Speed. On the left is a list of the mod's keys, as you have set them. Releasing in the centre, Esc or right click cancels |
+| V | Orders your companions to act on what you point at: an enemy, they attack; a mine or machine, they work it; a construction site, they build it; a downed ally, one picks them up; a companion, they follow or wait; the ground, they go there. Held, the selected companions, or everyone if none is selected, go back to following you |
 | X | Switches control to the next member of the squad |
 | Alt (held) | Frees the pointer and brings the panels back; as in the base game, highlights items on the ground and characters |
 | Shift+G | Clean or full interface |
 | Right click | As in the base game: gives an order or walks to the point under the crosshair |
-| Z | Walk or run |
+| Z | Changes speed: walk, jog, run, group |
 | U | Auto-run; W or S stops it |
 | N | Locks the camera on the target in front of you, or releases it |
 | Shift+X | Right, left or centre shoulder |
 | Shift+C | Sneak |
 
-The mod's keys can be changed on the Controls page. Sensitivity, field of view, height, shoulder, collisions, crosshair, labels, clean interface, compass, attacked target and interaction distance are on the Mods page of the settings.
+The mod's keys can be changed on the Controls page. Sensitivity, field of view, height, shoulder, collisions, crosshair, labels, clean interface, compass, key list, attacked target and interaction distance are on the Mods page of the settings.
 
 In the base game Tab changes squad. It still does while direct control is off or while you hold Alt, or if you choose another key for the wheel.
 
@@ -65,7 +65,8 @@ Selecting another character (portrait or number keys) switches control to them.
 
 ### Companions
 
-- Orders go to the companion under the crosshair; otherwise to the one chosen in the roster, at any distance (the choice also applies to V); otherwise to the whole squad within 200 metres.
+- Orders go to the companion under the crosshair; otherwise to those selected in the roster, at any distance (the selection also applies to V); with nobody selected, to the whole squad within 200 metres. The first row, "Whole squad", clears the selection.
+- With the group speed (Z, or Speed on the wheel) you run no faster than the slowest companion who is following you, and a little slower if they fall behind. Only selected companions count, or anyone following you if nobody is selected. Selecting does not make them follow: hold V or use Follow. Companions who are fighting, working, down, crawling or more than 200 metres away are not waited for, and the limit is lifted while you fight.
 - After Attack, Medic or Carry, whoever was following you goes back to following you. Attack only accepts hostile enemies or your own target. An unconscious companion takes no orders; if you are knocked out, you can still give them.
 - Companions who mine or work carry on until you call them back (hold V). The game decides how many can work at a machine together.
 - A notice tells you when a companion who was working stops. Turn it off with "Idle companions" on the Mods page.

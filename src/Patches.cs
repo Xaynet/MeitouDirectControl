@@ -176,11 +176,12 @@ static class Patches
         return false;
     }
 
-    /// <summary>Con la lista o la ruota aperta il tasto destro la chiude, e nessun clic arriva al mondo.</summary>
+    /// <summary>Con la lista o la ruota aperta il tasto destro la chiude, il sinistro spunta i compagni, e nessun clic arriva al mondo.</summary>
     static bool BeforeMouseDown(MouseButton button, ref bool __result)
     {
         if (!s_control.Interaction.ListOpen && !s_control.Wheel.Open) return true;
         if (button == MouseButton.Right && !s_control.Interaction.CloseList()) s_control.Wheel.Close();
+        else if (button == MouseButton.Left) s_control.Wheel.Click();
         __result = true;
         return false;
     }

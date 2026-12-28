@@ -20,5 +20,7 @@
     <Compile Include="../src/IdleNotice.cs" />
     <Compile Include="../src/EdgeWalk.cs" />
     <Compile Include="../src/TrailWalk.cs" />
+    <Compile Include="../src/GroupPace.cs" />
+    <Compile Include="../src/Party.cs" />
   </ItemGroup>
 </Project>

@@ -10,9 +10,10 @@ sealed record MateState(Stance? Stance, bool Kit, bool Crawling, bool Follows);
 
 /// <summary>
 /// Lo scontro di <paramref name="Who"/>: chi attacca, chi lo attacca, come stanno lui e il suo bersaglio. <paramref name="Blows"/> conta i colpi
-/// subiti, <paramref name="Damage"/> e' l'ultimo.
+/// subiti, <paramref name="Damage"/> e' l'ultimo. <paramref name="Slowest"/>: chi detta il passo di gruppo, null se non lo segue nessuno.
 /// </summary>
-sealed record FightView(CharacterId Who, CharacterId? Target, Condition? Own, Condition? Foe, IReadOnlyList<CharacterId> By, int Blows, float Damage);
+sealed record FightView(CharacterId Who, CharacterId? Target, Condition? Own, Condition? Foe, IReadOnlyList<CharacterId> By, int Blows, float Damage,
+    CharacterId? Slowest);
 
 /// <summary>Gli scontri dei personaggi che i giocatori stanno guidando, e i loro compagni; pubblicati con il mondo.</summary>
 sealed record WatchViews(IReadOnlyList<FightView> Fights, IReadOnlyDictionary<CharacterId, MateState> Mates);
@@ -33,6 +34,7 @@ static class WatchWire
             foreach (var id in fight.By) LootWire.Write(w, id);
             w.Write(fight.Blows);
             w.Write(fight.Damage);
+            Write(w, fight.Slowest);
         }
         w.Write(views.Mates.Count);
         foreach (var (id, mate) in views.Mates)
@@ -54,7 +56,7 @@ static class WatchWire
             Condition? own = ReadCondition(r), foe = ReadCondition(r);
             var by = new List<CharacterId>();
             for (int count = r.ReadInt32(); count > 0; count--) by.Add(LootWire.ReadId(r));
-            fights.Add(new FightView(who, target, own, foe, by, r.ReadInt32(), r.ReadSingle()));
+            fights.Add(new FightView(who, target, own, foe, by, r.ReadInt32(), r.ReadSingle(), ReadMaybeId(r)));
         }
         var mates = new Dictionary<CharacterId, MateState>();
         for (int left = r.ReadInt32(); left > 0; left--)
@@ -65,6 +67,24 @@ static class WatchWire
             mates[id] = new MateState(stance, (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0);
         }
         return new WatchViews(fights, mates);
+    }
+
+    /// <summary>Piu' di cosi' non e' un gruppo: e' una richiesta sbagliata.</summary>
+    const int MostIds = 1024;
+
+    public static void WriteIds(BinaryWriter w, IReadOnlyList<CharacterId> ids)
+    {
+        w.Write(Math.Min(ids.Count, MostIds));
+        foreach (var id in ids.Take(MostIds)) LootWire.Write(w, id);
+    }
+
+    public static CharacterId[] ReadIds(BinaryReader r)
+    {
+        int count = r.ReadInt32();
+        if (count is < 0 or > MostIds) throw new InvalidDataException($"{count} characters");
+        var ids = new CharacterId[count];
+        for (int i = 0; i < count; i++) ids[i] = LootWire.ReadId(r);
+        return ids;
     }
 
     static void Write(BinaryWriter w, CharacterId? id)

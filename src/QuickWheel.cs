@@ -36,10 +36,9 @@ sealed class QuickWheel(Controller control, Settings settings, Companions squad)
     static readonly Entry s_heal = new("Heal", "Bandage or repair: needs a kit, and standing still", Need: Need.Awake,
         Do: (wheel, frame, player, self) => wheel.Treat(frame, player, self));
 
-    static readonly Entry s_speed = new("Speed", "Walk, jog, run or keep pace with the group", Do: (_, frame, player, self) =>
+    static readonly Entry s_speed = new("Speed", "Walk, jog, run, or group: no faster than the slowest companion following you", Do: (wheel, frame, _, self) =>
     {
-        player.Say(new RunSpeedCommand([self.Id], 1) { Tick = player.Session.CommandTick });
-        frame.Notify($"Speed: {Speed((self.RunSpeed + 1) % SpeedMode.Count)}");
+        if (wheel.Host is { } host) wheel.NextSpeed(frame, host, self);
     });
 
     /// <summary>Le stesse voci del pannello del gioco, con gli stessi nomi; l'ordine e' quello delle icone in art/wheel.py.</summary>
@@ -98,7 +97,9 @@ sealed class QuickWheel(Controller control, Settings settings, Companions squad)
         frame.Notify(notice);
     }
 
-    static string Speed(int mode) => mode switch { SpeedMode.Walk => "walk", SpeedMode.Run => "jog", SpeedMode.Free => "run", _ => "group" };
+    GameHost? Host => control.Host;
+
+    void NextSpeed(ModFrame frame, GameHost host, CharacterSnapshot self) => control.NextSpeed(frame, host, self);
 
     static readonly Vector4 s_ink = new(0.95f, 0.93f, 0.85f, 1), s_on = new(0.98f, 0.78f, 0.35f, 1);
 
@@ -165,6 +166,12 @@ sealed class QuickWheel(Controller control, Settings settings, Companions squad)
     {
         (_page, _scroll) = (page, 0);
         _pick = new WheelPick(s_pages[page].Entries.Length);
+    }
+
+    /// <summary>Il clic sinistro, finche' la ruota e' aperta: nella pagina dei compagni mette o toglie la spunta al nome evidenziato.</summary>
+    public void Click()
+    {
+        if (Open && s_pages[_page].Squad && control.Host is { } host) squad.Tick(host.Player);
     }
 
     /// <summary>Chiude senza fare niente; falso se non era aperta.</summary>
@@ -251,6 +258,9 @@ sealed class QuickWheel(Controller control, Settings settings, Companions squad)
     /// <summary>Il file con le immagini, nella cartella del mod.</summary>
     public string Sheet { get; set; } = "";
 
+    /// <summary>I tasti della mod, scritti a sinistra.</summary>
+    public KeyList Keys { get; } = new();
+
     public void Draw(List<UiControl> controls, PlayerInterface player)
     {
         if (_pick is not { } pick || Controller.Character(player.Session.CurrentSnapshot, control.Who) is not { } self) return;
@@ -278,12 +288,13 @@ sealed class QuickWheel(Controller control, Settings settings, Companions squad)
         if (s_pages[_page].Squad && control.Host is { } host)
             squad.Draw(controls, player, centre.X + size / 2 + 20 * s, centre.Y, s,
                 $"[{Interaction.KeyName(host, control.Threats.Key, "Q")}] [{Interaction.KeyName(host, control.Interaction.Key, "E")}]");
+        if (settings.KeyList && control.Host is { } keyed) Keys.Draw(controls, keyed, centre.X - size / 2 - 20 * s, centre.Y + size / 2, s);
         if (chosen is not null) Turned("tip", Part.Tip, MathF.Atan2(pick.At.X, -pick.At.Y), s_on);
 
         if (chosen is not { } picked)
         {
             Interaction.Text(controls, "wheel-picked", s_pages[_page].Name, centre.X, centre.Y - 20 * s, s * 1.05f, s_ink, 130 * s);
-            Interaction.Text(controls, "wheel-state", s_pages[_page].Squad ? Companions.Names(listeners) : $"{Enumerable.Range(0, _page + 1).Count(Has)} / {Enumerable.Range(0, s_pages.Length).Count(Has)}", centre.X, centre.Y + 2 * s, s * 0.8f, s_ink with { W = 0.65f }, 126 * s);
+            Interaction.Text(controls, "wheel-state", s_pages[_page].Squad ? Companions.Crowd(listeners) : $"{Enumerable.Range(0, _page + 1).Count(Has)} / {Enumerable.Range(0, s_pages.Length).Count(Has)}", centre.X, centre.Y + 2 * s, s * 0.8f, s_ink with { W = 0.65f }, 126 * s);
             Interaction.Text(controls, "wheel-hint", $"Move the mouse, then release    Wheel: {s_pages[Next(1)].Name}", centre.X, centre.Y + size / 2 + 6 * s, s * 0.85f, s_ink with { W = 0.8f }, 600 * s);
             return;
         }
@@ -293,7 +304,7 @@ sealed class QuickWheel(Controller control, Settings settings, Companions squad)
             : s_pages[_page].Squad ? About(entry)
             : entry == s_heal && Interaction.PlaysDead(self) ? self.Name
             : entry == s_heal ? Controller.Character(player.Session.CurrentSnapshot, _patient)?.Name ?? self.Name
-            : entry == s_speed ? Speed(self.RunSpeed) : "";
+            : entry == s_speed ? Controller.SpeedName(self.RunSpeed) : "";
         Interaction.Text(controls, "wheel-picked", entry.Name, centre.X, centre.Y - 20 * s, s * 1.05f, s_ink, 130 * s);
         Interaction.Text(controls, "wheel-state", state, centre.X, centre.Y + 2 * s, s * 0.8f, lit ? s_on : s_ink with { W = 0.65f }, 126 * s);
         Interaction.Text(controls, "wheel-hint", entry.Hint, centre.X, centre.Y + size / 2 + 6 * s, s * 0.85f, s_ink, 600 * s);
@@ -311,7 +322,7 @@ sealed class QuickWheel(Controller control, Settings settings, Companions squad)
         {
             "Attack" => squad.Foe(player)?.Name ?? "no enemy",
             "Carry" => squad.Load(player) is var load && load.Loaded.Count > 0 ? "put down" : load.Fallen?.Name ?? "nobody down",
-            _ => Companions.Names(listeners),
+            _ => Companions.Crowd(listeners),
         };
 
         float Angle(int index) => index * MathF.Tau / entries.Length;

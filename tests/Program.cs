@@ -420,7 +420,7 @@ Check("si puo' smettere di guardare", Wire(w => LootWire.WriteHolder(w, null), L
 // Lo scontro e i compagni.
 var hurt = new Condition([new(BodySlot.Head, "Head", 0.5f, false, 0.2f), new(BodySlot.LeftArm, "Braccio", 0, true, null)], 0.8f, "Blood", true, false, "Crawling", true);
 var whole = new Condition([], 1, "Oil", false, true, null, false);
-var watch = new WatchViews([new(new(1, 1), new CharacterId(2, 3), hurt, whole, [new(2, 3), new(7, 1)], 4, 12.5f), new(new(5, 1), null, whole, null, [], 0, 0)],
+var watch = new WatchViews([new(new(1, 1), new CharacterId(2, 3), hurt, whole, [new(2, 3), new(7, 1)], 4, 12.5f, new(8, 1)), new(new(5, 1), null, whole, null, [], 0, 0, null)],
     new Dictionary<CharacterId, MateState>
     {
         [new(1, 1)] = new(null, true, false, false), [new(8, 1)] = new(new Stance(new(1, 1), true, false), false, true, true),
@@ -428,7 +428,7 @@ var watch = new WatchViews([new(new(1, 1), new CharacterId(2, 3), hurt, whole, [
     });
 var seen = Wire(w => WatchWire.Write(w, watch), WatchWire.Read);
 Check("lo scontro arriva uguale", seen.Fights.Count == 2 && seen.Fights.Zip(watch.Fights).All(p => p.First.Who == p.Second.Who && p.First.Target == p.Second.Target
-    && p.First.By.SequenceEqual(p.Second.By) && p.First.Blows == p.Second.Blows && p.First.Damage == p.Second.Damage && Alike(p.First.Own, p.Second.Own) && Alike(p.First.Foe, p.Second.Foe)));
+    && p.First.By.SequenceEqual(p.Second.By) && p.First.Blows == p.Second.Blows && p.First.Slowest == p.Second.Slowest && p.First.Damage == p.Second.Damage && Alike(p.First.Own, p.Second.Own) && Alike(p.First.Foe, p.Second.Foe)));
 Check("i compagni arrivano uguali", seen.Mates.Count == 3 && seen.Mates.All(m => watch.Mates[m.Key] == m.Value));
 bool Alike(Condition? a, Condition? b) => a is null || b is null ? a is null && b is null
     : a.State == b.State && a.BloodName == b.BloodName
@@ -518,6 +518,43 @@ Check("lontani dalla strada la si lascia", TrailWalk.Along(zigzag, new(30, 15, 2
         Check($"il gioco accetta il tasto {key.Groups[1].Value}", key.Groups[2].Value.Trim().Length > 0 && key.Groups[2].Value.Length <= 48
             && System.Text.RegularExpressions.Regex.IsMatch(key.Groups[1].Value, "^[A-Za-z0-9_.-]{1,48}$"));
     Check("nessun nome di tasto ripetuto", keys.Select(k => k.Groups[1].Value.ToLowerInvariant()).Distinct().Count() == keys.Count);
+}
+
+// Il passo di gruppo.
+{
+    CharacterId lead = new(1, 1), tardy = new(2, 1), quick = new(3, 1);
+    (CharacterId Slowest, float? Cap)? Pace(params GroupPace.Mover[] mates) => GroupPace.Of(new(lead, 120, 0), mates);
+    Check("da soli nessun passo", Pace() is null);
+    Check("si va col piu' lento", Pace(new GroupPace.Mover(quick, 100, 50), new GroupPace.Mover(tardy, 45, 60)) == (tardy, 45f));
+    Check("chi e' veloce non rallenta nessuno", Pace(new GroupPace.Mover(quick, 150, 50)) == (lead, null));
+    Check("il piu' lento indietro si aspetta", Pace(new GroupPace.Mover(tardy, 100, 260)) is { Cap: > 89 and < 91 });
+    Check("ma non piu' di tanto", Pace(new GroupPace.Mover(tardy, 100, 1500)) is { Cap: > 79 and < 81 });
+    Check("un veloce indietro recupera da solo", Pace(new GroupPace.Mover(quick, 110, 1500), new GroupPace.Mover(tardy, 45, 60)) == (tardy, 45f));
+    Check("non si aspetta chi e' troppo lontano", Pace(new GroupPace.Mover(tardy, 45, 2500)) is null);
+    Check("chi non puo' muoversi non inchioda tutti", Pace(new GroupPace.Mover(tardy, 0, 50), new GroupPace.Mover(quick, 100, 50)) == (quick, 100f));
+}
+
+// Le spunte sui compagni.
+{
+    CharacterId a = new(1, 1), b = new(2, 1), c = new(3, 1);
+    CharacterId[] squad = [a, b, c];
+    var party = new Party();
+    Check("senza spunte vale tutta la squadra", !party.Any && party.Present(squad).Count == 0);
+    party.Toggle(a);
+    party.Toggle(c);
+    var both = party.Present(squad);
+    Check("se ne spuntano piu' d'uno", both.SequenceEqual([a, c]) && ReferenceEquals(both, party.Present(squad)));
+    Check("chi non c'e' piu' non conta", party.Present([b, c]).SequenceEqual([c]));
+    party.Swap(before: b, now: a);
+    Check("cambiando personaggio il gruppo resta quello", party.Present([b, c]).SequenceEqual([b, c]));
+    party.Toggle(c);
+    Check("un altro clic toglie la spunta", party.Present([b, c]).SequenceEqual([b]));
+    party.Toggle(null);
+    Check("la prima riga le toglie tutte", !party.Any && ReferenceEquals(party.Present(squad), party.Present(squad)));
+    Check("il gruppo arriva uguale", Wire(w => WatchWire.WriteIds(w, squad), WatchWire.ReadIds).SequenceEqual(squad));
+    bool refused = false;
+    try { Wire(w => w.Write(int.MaxValue), WatchWire.ReadIds); } catch (InvalidDataException) { refused = true; }
+    Check("una richiesta assurda si rifiuta", refused);
 }
 
 Console.WriteLine(failed == 0 ? "tutto a posto" : $"{failed} falliti");

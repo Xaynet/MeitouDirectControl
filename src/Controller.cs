@@ -174,12 +174,31 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
 
     public void ToggleWalk(ModKeyContext key)
     {
-        if (!Engaged || Character(key.Snapshot, _who) is not { } c) return;
-        int goal = c.RunSpeed == SpeedMode.Walk ? SpeedMode.Free : SpeedMode.Walk;
-        int step = (goal - c.RunSpeed + SpeedMode.Count) % SpeedMode.Count;
-        key.Enqueue(new RunSpeedCommand([c.Id], step) { Tick = key.Tick });
-        key.Frame?.Notify(goal == SpeedMode.Walk ? "Walk" : "Run");
+        if (Engaged && key.Frame is { } frame && _host is { } host && Character(key.Snapshot, _who) is { } c) NextSpeed(frame, host, c);
     }
+
+    (CharacterId Who, int Mode, long At) _speed;
+
+    /// <summary>La velocita' dopo, nell'ordine del gioco: al passo, corsa leggera, corsa, gruppo.</summary>
+    public void NextSpeed(ModFrame frame, GameHost host, CharacterSnapshot c)
+    {
+        // Nel gioco cambiare velocita' fa anche rialzare chi si finge morto: qui ci si alza solo con E.
+        if (Interaction.PlaysDead(c))
+        {
+            frame.Notify(Interaction.WhyDown(host, c), error: true);
+            return;
+        }
+        // In rete il cambio torna dopo un po': premendo in fretta si conta dall'ultimo chiesto.
+        bool recent = _speed.Who == c.Id && System.Diagnostics.Stopwatch.GetElapsedTime(_speed.At).TotalSeconds < 1;
+        int mode = ((recent ? _speed.Mode : c.RunSpeed) + 1) % SpeedMode.Count;
+        _speed = (c.Id, mode, System.Diagnostics.Stopwatch.GetTimestamp());
+        host.Player.Say(new RunSpeedCommand([c.Id], 1) { Tick = host.Player.Session.CommandTick });
+        string pace = mode != SpeedMode.Group ? "" : fights.Slowest is not { } slowest ? ", but nobody is following you"
+            : slowest == c.Id ? ", you are the slowest" : Character(frame.Snapshot, slowest) is { } mate ? $", at {mate.Name}'s pace" : "";
+        frame.Notify($"Speed: {SpeedName(mode)}{pace}");
+    }
+
+    public static string SpeedName(int mode) => mode switch { SpeedMode.Walk => "walk", SpeedMode.Run => "jog", SpeedMode.Free => "run", _ => "group" };
 
     public void ToggleSneak(ModKeyContext key)
     {
@@ -244,7 +263,7 @@ sealed class Controller(ModContext context, Settings settings, FightWatch fights
         if (engaged && !Engaged) _placed = false;
         if (!engaged && _moving) Halt(context.Enqueue);
         Engaged = engaged;
-        fights.Follow(_host.Player, engaged ? c!.Id : null);
+        fights.Follow(_host.Player, engaged ? c!.Id : null, engaged ? Squad.Party(_host.Player, c!) : []);
         Interaction.TakeMenu();   // prima di guardare i menu aperti: quello del tasto Interagisci diventa la lista
         bool playing = engaged && !frame.Alt && !frame.ModalOpen && !frame.TextInputFocused && !frame.DialogueOpen
             && frame.UiVisible && frame.OpenScreens.Count == 0;

@@ -23,7 +23,8 @@ sealed class Companions(Controller control, Settings settings, FightWatch fights
     /// <summary>Fin dove si sente un ordine (unita' del gioco, 10 al metro): chi lavora in una base lontana resta dov'e'.</summary>
     const float Hearing = 2000;
 
-    CharacterId? _aimed, _chosen;
+    CharacterId? _aimed, _cursor;
+    readonly Party _party = new();
     bool _overruled;
     IdleNotice<CharacterId> _idle = new();
     double _watched;
@@ -34,6 +35,7 @@ sealed class Companions(Controller control, Settings settings, FightWatch fights
     {
         _overruled = false;
         _aimed = player.Picking.PickWhereAt(player.Mouse, _ => true)?.Id;
+        _cursor = _aimed ?? _cursor;
         _ground = player.Ray(player.Mouse) is { } ray ? player.Picking.MoveHit(ray.Origin, ray.Direction) : null;
     }
 
@@ -58,15 +60,15 @@ sealed class Companions(Controller control, Settings settings, FightWatch fights
         var snapshot = player.Session.CurrentSnapshot;
         if (Controller.Character(snapshot, control.Who) is not { } self) return [];
         if (!_overruled && Controller.Character(snapshot, _aimed) is { } aimed && aimed.Id != self.Id && Mine(player, aimed) && Able(aimed)) return [aimed];
-        if (Chosen(player, self) is { } chosen) return Able(chosen) ? [chosen] : [];
+        if (Party(player, self) is { Count: > 0 } party) return [.. Mates(player, self).Where(c => Able(c) && party.Contains(c.Id))];
         return [.. Mates(player, self).Where(c => Able(c) && Vector3.Distance(c.Position, self.Position) <= Hearing)];
     }
 
     #region Elenco
 
-    /// <summary>Quello scelto nell'elenco, finche' e' in squadra; null: tutti.</summary>
-    CharacterSnapshot? Chosen(PlayerInterface player, CharacterSnapshot self) =>
-        _chosen is { } id ? Mates(player, self).FirstOrDefault(c => c.Id == id) : null;
+    /// <summary>Gli spuntati nell'elenco che sono ancora in squadra; vuoto: tutti.</summary>
+    public IReadOnlyList<CharacterId> Party(PlayerInterface player, CharacterSnapshot self) =>
+        _party.Present(_party.Any ? Mates(player, self).Select(c => c.Id) : []);
 
     /// <summary>I compagni nell'ordine dei ritratti.</summary>
     static List<CharacterSnapshot> Roll(PlayerInterface player, CharacterSnapshot self)
@@ -75,20 +77,28 @@ sealed class Companions(Controller control, Settings settings, FightWatch fights
         return [.. Mates(player, self).OrderBy(c => order.IndexOf(c.Id))];
     }
 
-    /// <summary>La riga scelta: 0 e' "tutti". Chi sta sotto il mirino vale come scelto, finche' non si sceglie altro.</summary>
-    int Row(PlayerInterface player, CharacterSnapshot self, List<CharacterSnapshot> roll)
-    {
-        if (!_overruled && roll.FindIndex(c => c.Id == _aimed && Able(c)) is >= 0 and var aimed) return aimed + 1;
-        return Chosen(player, self) is { } chosen ? roll.FindIndex(c => c.Id == chosen.Id) + 1 : 0;
-    }
+    /// <summary>La riga evidenziata: 0 e' "tutta la squadra".</summary>
+    int Row(List<CharacterSnapshot> roll) => roll.FindIndex(c => c.Id == _cursor) + 1;
 
-    /// <summary>Sceglie il compagno dopo o prima; la scelta resta anche per il tasto che comanda al volo.</summary>
+    /// <summary>Evidenzia la riga dopo o prima.</summary>
     public void Choose(PlayerInterface player, int step)
     {
         if (Controller.Character(player.Session.CurrentSnapshot, control.Who) is not { } self) return;
         var roll = Roll(player, self);
-        int count = roll.Count + 1, row = ((Row(player, self, roll) + step) % count + count) % count;
-        (_overruled, _chosen) = (true, row == 0 ? null : roll[row - 1].Id);
+        int count = roll.Count + 1, row = ((Row(roll) + step) % count + count) % count;
+        _cursor = row == 0 ? null : roll[row - 1].Id;
+    }
+
+    /// <summary>
+    /// Mette o toglie la spunta alla riga evidenziata. Da qui contano le spunte e non piu' chi sta sotto il mirino; restano anche per il tasto che
+    /// comanda al volo e per la velocita' di gruppo.
+    /// </summary>
+    public void Tick(PlayerInterface player)
+    {
+        if (Controller.Character(player.Session.CurrentSnapshot, control.Who) is not { } self) return;
+        int row = Row(Roll(player, self));
+        _overruled = true;
+        _party.Toggle(row == 0 ? null : _cursor);
     }
 
     static string Doing(CharacterSnapshot c) =>
@@ -101,27 +111,39 @@ sealed class Companions(Controller control, Settings settings, FightWatch fights
         if (Controller.Character(player.Session.CurrentSnapshot, control.Who) is not { } self) return;
         const int most = 10;
         var roll = Roll(player, self);
-        int chosen = Row(player, self, roll), rows = roll.Count + 1, count = Math.Min(most, rows), first = Math.Clamp(chosen - most / 2, 0, rows - count);
+        int chosen = Row(roll), rows = roll.Count + 1, count = Math.Min(most, rows), first = Math.Clamp(chosen - most / 2, 0, rows - count);
         float width = MathF.Min(360 * s, player.Width - x - 8 * s), row = 25 * s, pad = 10 * s, inner = width - pad * 2;
         float height = row * (count + 1) + pad * 2, y = MathF.Round(middle - height / 2);
+        var party = Party(player, self);
+        CharacterId? only = _overruled ? null : roll.Find(c => c.Id == _aimed && Able(c))?.Id;   // chi sta sotto il mirino, da solo
         Interaction.Plate(controls, "squad", x, y, width, height, Interaction.s_plate);
         y += pad;
         for (int i = first; i < first + count; i++, y += row)
         {
             if (i == chosen) Interaction.Plate(controls, "squad-chosen", x + pad / 2, y - 1, width - pad, row - 2, Interaction.s_chosen);
             var ink = new Vector4(0.95f, 0.93f, 0.85f, i == chosen ? 1 : 0.7f);
+            Box(i, i == 0 ? only is null && party.Count == 0 : only is { } one ? roll[i - 1].Id == one : party.Contains(roll[i - 1].Id));
             if (i == 0)
             {
-                Cell("name", "Everyone nearby", 0, 0.7f, ink, "Left");
+                Cell("name", "Whole squad (nearby)", 0.07f, 0.7f, ink, "Left");
                 continue;
             }
             var c = roll[i - 1];
             string doing = Doing(c);
-            Cell("name", Short(c.Name, 16), 0, 0.36f, ink, "Left");
-            Cell("doing", Short(doing, 24), 0.38f, 0.44f, doing is "Down" or "Carried" or "Playing dead" ? Interaction.Red : doing == "Idle" ? s_idle : ink, "Left");
+            Cell("name", Short(c.Name, 14), 0.07f, 0.33f, ink, "Left");
+            Cell("doing", Short(doing, 22), 0.41f, 0.41f, doing is "Down" or "Carried" or "Playing dead" ? Interaction.Red : doing == "Idle" ? s_idle : ink, "Left");
             Cell("far", Away(Vector3.Distance(c.Position, self.Position)), 0.82f, 0.18f, ink, "Right");
         }
-        Interaction.Text(controls, "squad-help", $"{keys} Choose who", x + width / 2, y + 2 * s, s * 0.8f, new(0.95f, 0.93f, 0.85f, 0.55f), inner);
+        Interaction.Text(controls, "squad-help", $"{keys} Move    [Left click] Select", x + width / 2, y + 2 * s, s * 0.8f, new(0.95f, 0.93f, 0.85f, 0.55f), inner);
+
+        void Box(int row, bool ticked)
+        {
+            float side = MathF.Round(11 * s), top = MathF.Round(y + 6 * s), edge = MathF.Max(1, MathF.Round(s));
+            var ink = new Vector4(0.95f, 0.93f, 0.85f, 0.7f);
+            Interaction.Plate(controls, $"squad-box-{row}", x + pad, top, side, side, ink);
+            Interaction.Plate(controls, $"squad-box-in-{row}", x + pad + edge, top + edge, side - edge * 2, side - edge * 2, new(0.04f, 0.035f, 0.03f, 1));
+            if (ticked) Interaction.Plate(controls, $"squad-tick-{row}", x + pad + edge * 2, top + edge * 2, side - edge * 4, side - edge * 4, s_idle);
+        }
 
         void Cell(string name, string text, float from, float share, Vector4 colour, string align) =>
             Interaction.Text(controls, $"squad-{name}-{y:0}", text, x + pad + inner * (from + share / 2), y + s, s * 0.85f, colour, inner * share, align);
@@ -140,7 +162,11 @@ sealed class Companions(Controller control, Settings settings, FightWatch fights
     static double Now => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
     /// <summary>Partita nuova o caricata: gli identificativi di prima non valgono piu'.</summary>
-    public void Reset() => (_aimed, _chosen, _idle) = (null, null, new());
+    public void Reset()
+    {
+        (_aimed, _cursor, _idle) = (null, null, new());
+        _party.Clear();
+    }
 
     /// <summary>Avvisa quando un compagno che lavorava resta fermo; guarda due volte al secondo.</summary>
     public void Watch(ModFrame frame, PlayerInterface player, CharacterSnapshot self)
@@ -163,7 +189,11 @@ sealed class Companions(Controller control, Settings settings, FightWatch fights
 
     #endregion
 
-    public static string Names(List<CharacterSnapshot> who) => who.Count switch { 0 => "nobody", 1 => who[0].Name, _ => $"{who.Count} companions" };
+    /// <summary>Fino a tre per nome, poi quanti sono.</summary>
+    public static string Names(List<CharacterSnapshot> who) => who.Count is > 0 and <= 3 ? string.Join(", ", who.Select(c => c.Name)) : Crowd(who);
+
+    /// <summary>Dove c'e' poco posto.</summary>
+    public static string Crowd(List<CharacterSnapshot> who) => who.Count switch { 0 => "nobody", 1 => who[0].Name, _ => $"{who.Count} companions" };
 
     /// <summary>Tutti seguono gia' chi si guida, in quel modo.</summary>
     public bool Following(List<CharacterSnapshot> who, bool guard) =>
@@ -199,12 +229,16 @@ sealed class Companions(Controller control, Settings settings, FightWatch fights
 
     /// <summary>
     /// Si passa a guidare <paramref name="now"/>. Se seguiva quello di prima, la squadra resta unita: chi seguiva il vecchio segue il nuovo, il
-    /// vecchio compreso. Chi sta combattendo o lavorando finisce quello che fa.
+    /// vecchio compreso, e tiene la velocita' di gruppo. Chi sta combattendo o lavorando finisce quello che fa.
     /// </summary>
     public void HandOver(PlayerInterface player, CharacterId before, CharacterId now)
     {
+        _party.Swap(before, now);
         if (squad.StateOf(now) is not { Stance: { Job: false } bond } || bond.Of != before) return;
         var snapshot = player.Session.CurrentSnapshot;
+        if (Controller.Character(snapshot, before) is { RunSpeed: SpeedMode.Group } && Controller.Character(snapshot, now) is { } next
+            && next.RunSpeed != SpeedMode.Group && !Interaction.PlaysDead(next))
+            player.Say(new RunSpeedCommand([now], SpeedMode.Group - next.RunSpeed) { Tick = player.Session.CommandTick });
         foreach (var c in snapshot.Characters)
         {
             if (c.Id == now || !Mine(player, c) || !Able(c) || c.InCombat) continue;
