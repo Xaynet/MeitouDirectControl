@@ -24,7 +24,8 @@ sealed class KeyList
     /// <summary>Tra il bordo dello schermo e <paramref name="right"/>, rimpicciolito se non ci sta; il fondo e' a <paramref name="bottom"/>.</summary>
     public void Draw(List<UiControl> controls, GameHost host, float right, float bottom, float s)
     {
-        const float wide = 350, line = 21, edge = 10;
+        // La colonna dei tasti tiene "Middle mouse" e i nomi accorciati a 13 lettere.
+        const float wide = 380, line = 21, edge = 10, keys = 110, gap = 4;
         var lines = _all.FindAll(l => l.Shown?.Invoke() != false);
         float margin = 8 * s;
         s *= MathF.Min(1, MathF.Min((right - margin) / (wide * s), (bottom - margin) / ((lines.Count * line + edge * 2) * s)));
@@ -40,8 +41,8 @@ sealed class KeyList
                 Cell($"title-{i}", text, 0, wide - edge * 2, s_title);
                 continue;
             }
-            Cell($"key-{i}", Companions.Short(Interaction.KeyName(host, key, usual), 13), 0, 80, s_key);
-            Cell($"text-{i}", text, 84, wide - edge * 2 - 84, s_ink);
+            Cell($"key-{i}", Companions.Short(Interaction.KeyName(host, key, usual), 13), 0, keys, s_key);
+            Cell($"text-{i}", text, keys + gap, wide - edge * 2 - keys - gap, s_ink);
         }
 
         void Cell(string name, string text, float from, float cell, Vector4 colour) =>
