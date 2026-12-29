@@ -51,6 +51,12 @@ sealed class LootPick
     /// </summary>
     public static bool Settled(bool changed, bool local, bool later, double seconds) => changed || local && later || seconds >= AnswerSeconds;
 
+    /// <summary>
+    /// Il gioco ha risposto e non ha dato niente: nel mondo di questo gioco si vede dopo qualche tick (l'elenco si rilegge ogni tre), dalla rete si
+    /// aspetta il tempo intero.
+    /// </summary>
+    public static bool Refused(bool changed, bool local, long ticks, double seconds) => !changed && (local && ticks > 4 || seconds >= AnswerSeconds);
+
     /// <summary>Quanto si aspetta che il gioco risponda a una presa, che puo' anche non cambiare niente.</summary>
     const double AnswerSeconds = 1;
 

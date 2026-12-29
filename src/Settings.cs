@@ -47,6 +47,9 @@ public sealed class Settings
     [Setting("Compass", Hint = "At the top: directions, known places, your map markers and your companions.", SubGroup = "Interface")]
     public bool Compass { get; set; } = true;
 
+    [Setting("Compass range", Hint = "In metres: how far away the compass shows known places. Your own outposts, map markers and pings show at any distance.", Min = 500, Max = 5000, Step = 250, SubGroup = "Interface")]
+    public int CompassRange { get; set; } = 2000;
+
     [Setting("Key list", Hint = "The mod's keys, to the left of the action wheel.", SubGroup = "Interface")]
     public bool KeyList { get; set; } = true;
 

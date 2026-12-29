@@ -66,6 +66,9 @@ public static class ControlMath
             : (metres / 1000).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " km";
     }
 
+    /// <summary>Quanto un luogo e' vicino, per la bussola: 1 addosso, 0 da <paramref name="reach"/> in poi; come in prospettiva, cala piu' in fretta da vicino.</summary>
+    public static float Closeness(float distance, float reach) => 1 - MathF.Sqrt(Math.Clamp(distance / reach, 0, 1));
+
     /// <summary>La grandezza di una freccia: 1,3 entro 3 metri, 0,7 oltre 20 (10 unita' al metro).</summary>
     public static float Nearness(float distance) => 1.3f - 0.6f * Math.Clamp((distance - 30) / 170, 0, 1);
 

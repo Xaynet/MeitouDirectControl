@@ -2,7 +2,7 @@
 
 A mod for [MeitouClient](https://github.com/VlcekM/MeitouClient) (Kenshi): move your character with WASD, with the camera locked in third person behind them.
 
-> **Version 0.21.2.** Requires MeitouClient >= 0.46.2. Feedback and bug reports are appreciated: open an [issue](https://github.com/Xaynet/MeitouDirectControl/issues).
+> **Version 0.21.3.** Requires MeitouClient >= 0.46.2. Feedback and bug reports are appreciated: open an [issue](https://github.com/Xaynet/MeitouDirectControl/issues).
 
 ## Installation
 
@@ -37,7 +37,7 @@ If something goes wrong, the mod's messages are in `log.txt`, next to the Meitou
 | Shift+X | Right, left or centre shoulder |
 | Shift+C | Sneak |
 
-The mod's keys can be changed on the Controls page. Sensitivity, field of view, height, shoulder, collisions, interface size, crosshair, labels, clean interface, compass, key list, companions' condition, attacked target, hit marker, left click, interaction distance and the time to hold for hostile actions are on the Mods page of the settings.
+The mod's keys can be changed on the Controls page. Sensitivity, field of view, height, shoulder, collisions, interface size, crosshair, labels, clean interface, compass and its range, key list, companions' condition, attacked target, hit marker, left click, interaction distance and the time to hold for hostile actions are on the Mods page of the settings.
 
 In the base game Tab changes squad. It still does while direct control is off or while you hold Alt, or if you choose another key for the wheel.
 
@@ -62,7 +62,7 @@ Selecting another character (portrait or number keys) switches control to them.
 - Hostile actions (attacking someone who isn't hostile, stealing, kidnapping, knocking out) are shown in red and are confirmed by holding E for half a second ("Hold to confirm" on the Mods page changes it).
 - The value in the quick loot list is for the whole stack and is the game's plain "Sell value": each trader then applies their own prices. Its colour tells how much it is worth for the space it takes: from worst to best grey, white, yellow, light green and green, one step lower if the item is too heavy for its value. Under the large picture you find size, weight, and value per cell and per kg, in red when the item is heavy for what it is worth. The "Good value per cell" option sets where yellow starts, and the other steps move with it.
 - "Load" under the large picture is what you carry now and what you would carry after taking the item. If that puts you in a heavier class (Lightweight, Moderate, Heavy, Overloaded: the names the inventory window uses), the line changes colour and the new class is written below. Items that end up in a backpack you are wearing can weigh less than that.
-- Quick loot appears within 3.5 metres, never in combat, and only for downed bodies and unlocked containers. It also works while paused (if the body is too far to reach, the items are taken when the game resumes) and in multiplayer. The game decides space, weight, theft and witnesses. When the list is missing, a line under the prompt says why.
+- Quick loot appears within 3.5 metres, never in combat, and only for downed bodies and unlocked containers. It also works while paused (if the body is too far to reach, the items are taken when the game resumes) and in multiplayer. The game decides space, weight, theft and witnesses. Items marked "full" do not fit in your inventory: the mod does not try to take them, because the game would record the theft anyway. If the game refuses an item, for example because somebody saw you stealing, a message says so and you can try again. When the list is missing, a line under the prompt says why.
 
 ### Combat
 
@@ -89,7 +89,7 @@ Selecting another character (portrait or number keys) switches control to them.
 ### Interface
 
 - With the clean interface, time, money and speed appear at the bottom right for a few seconds when money or speed changes. Crimes and bounties stay at the bottom left for as long as they last.
-- The compass only shows places your map already knows: the 8 nearest within 5 km, plus your outposts, map pins and squad mates (green, or red when down). Camps and nests are red. A name appears when the place is in front of you.
+- The compass only shows places your map already knows: the 6 nearest within 2 km (change it with "Compass range"), plus your outposts, map pins and pings at any distance, and squad mates (green, or red when down). The farther a place is, the smaller and fainter its mark. Inhabited places are white, ruins and places you have not visited yet grey, enemy places, camps and nests red. To travel farther, put a pin on the map. A name appears when the place is in front of you.
 - Pings are the game's own and last 15 seconds: "attack" on a hostile, "help" on a downed ally, "over here" anywhere else. They also show on the compass, and work in single player too.
 
 ### Compatibility

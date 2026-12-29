@@ -9,6 +9,8 @@ using Meitou.Simulation.Carrying;
 using Meitou.Simulation.Crime;
 using Meitou.Simulation.Items;
 using Meitou.Simulation.Network;
+using Meitou.Simulation.Player;
+using Meitou.Simulation.Trading;
 
 namespace MeitouDirectControl;
 
@@ -172,7 +174,7 @@ sealed class LootWatch
             if (!world.Characters.TryResolveNext(body, out int lying) || world.Characters.Cold(lying) is not { Inventory: { } inventory } victim
                 || !CarrySystem.Openable(world, lying, who) || !Near(world, slot, world.Characters.Next[lying].Position)) return null;
             return new LootContents(who, body, world.Tick, CrimeSystem.IsLootTheft(world, self, victim),
-                Items(inventory.All(), item => CrimeSystem.StealChanceOf(world, slot, lying, item)));
+                Items(inventory.All(), item => CrimeSystem.StealChanceOf(world, slot, lying, item), item => Fits(world, self, item)));
         }
 
         static LootContents? Container(World world, int slot, CharacterCold self, CharacterId who, string id)
@@ -181,11 +183,19 @@ sealed class LootWatch
                 || world.Players.InnRentals.IsBlockedFor(id, self.Faction) || !Near(world, slot, box.Position)) return null;
             var source = StealSource.Of(box);
             float? chance = box.Owner == self.Faction ? null : CrimeSystem.StealChanceOf(world, slot, source);
-            return new LootContents(who, id, world.Tick, chance is not null || CrimeSystem.TakeIsTheft(world, self.Faction, source), Items(inside.Items, _ => chance));
+            return new LootContents(who, id, world.Tick, chance is not null || CrimeSystem.TakeIsTheft(world, self.Faction, source), 
+                Items(inside.Items, _ => chance, item => Fits(world, self, item)));
         }
 
+        /// <summary>
+        /// La stessa domanda che fa il gioco prima di spostare un oggetto. Rubando senza posto segnerebbe lo stesso il furto, e fino a Meitou 0.56
+        /// senza dire niente. Progetti e mappe che si leggono sul posto non si spostano comunque: il perche' lo dice lui.
+        /// </summary>
+        static bool Fits(World world, CharacterCold self, ItemInstance item) => self.Inventory is not { } own || PlayerSystem.BecomesCats(world, self, item)
+            || BlueprintReading.Pinned(world, item) || InventoryCommands.HasRoomFor(own, item, world.TakeIntoBackpack, self);
+
         /// <summary>Gli oggetti con il posto che hanno per il gioco; quelli bloccati addosso e gli arti restano alla finestra completa.</summary>
-        static List<LootItem> Items(IEnumerable<ItemInstance> items, Func<ItemInstance, float?> chance)
+        static List<LootItem> Items(IEnumerable<ItemInstance> items, Func<ItemInstance, float?> chance, Func<ItemInstance, bool> fits)
         {
             var list = new List<LootItem>();
             int index = -1;
@@ -193,7 +203,7 @@ sealed class LootWatch
             {
                 index++;
                 if (item.LockedOn || !InventoryCommands.IsMovableSection(item.Section)) continue;
-                list.Add(new LootItem(InventoryItemView.Of(index, item), InventoryCommands.IsEquipmentSection(item.Section), chance(item)));
+                list.Add(new LootItem(InventoryItemView.Of(index, item), InventoryCommands.IsEquipmentSection(item.Section), chance(item), fits(item)));
             }
             return list;
         }

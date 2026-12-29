@@ -208,6 +208,8 @@ Check("la freccia e' piena, dritta o girata", MathF.Abs(Area(new(0, 0), new(20, 
 Check("vicino e' piu' grande", Near(ControlMath.Nearness(10), 1.3f) && Near(ControlMath.Nearness(900), 0.7f) && ControlMath.Nearness(60) > ControlMath.Nearness(120));
 
 Check("il nord e' verso -Z, l'est a destra", Near(Bear(ControlMath.YawTowards(Vector3.Zero, new(0, 0, -1)), 1, 0), MathF.PI / 2));
+Check("vicino e' grande sulla bussola", ControlMath.Closeness(0, 20000) == 1 && MathF.Abs(ControlMath.Closeness(5000, 20000) - 0.5f) < 0.001f);
+Check("lontano e' piccolo, mai negativo", ControlMath.Closeness(20000, 20000) == 0 && ControlMath.Closeness(900000, 20000) == 0);
 Check("distanze leggibili", ControlMath.DistanceText(3420) == "340 m" && ControlMath.DistanceText(9960) == "1.0 km" && ControlMath.DistanceText(12345) == "1.2 km");
 
 Check("la misura di un edificio", Near(ControlMath.Extent([new(-10, 5), new(110, 20), new(40, -30)]), 120));
@@ -392,6 +394,9 @@ Check("in locale basta una lettura successiva", LootPick.Settled(false, true, tr
 Check("dalla rete serve un elenco cambiato", !LootPick.Settled(false, false, true, 0.5) && LootPick.Settled(true, false, false, 0));
 Check("una presa senza effetto non blocca per sempre", LootPick.Settled(false, false, false, 1));
 
+Check("se il gioco non ha dato niente lo si dice", LootPick.Refused(false, true, 5, 0.2) && LootPick.Refused(false, false, 0, 1));
+Check("ma non prima della risposta, ne' se qualcosa e' cambiato", !LootPick.Refused(false, true, 3, 0.2) && !LootPick.Refused(false, false, 99, 0.5) && !LootPick.Refused(true, true, 99, 5));
+
 // Il loot di due giocatori va e torna uguale.
 T Wire<T>(Action<BinaryWriter> write, Func<BinaryReader, T> read)
 {
@@ -409,7 +414,7 @@ var sword = new InventoryItemView(3, "rec-1", "Sciabola è", "hip", 1, 2, 6, 1, 
 };
 var bread = new InventoryItemView(0, "rec-2", "Pane", "main", 0, 0, 1, 1, 12, 0.5f, 0);
 var sent = new LootViews([
-    new(new(4, 2), new CharacterId(9, 1), 0, true, [new(sword, true, 0.25f), new(bread, false, null)]) { Load = new Burden(31.4f, 40) },
+    new(new(4, 2), new CharacterId(9, 1), 0, true, [new(sword, true, 0.25f, false), new(bread, false, null)]) { Load = new Burden(31.4f, 40) },
     new(new(5, 1), "box:12", 0, false, []),
 ]);
 var got = Wire(w => LootWire.Write(w, sent), LootWire.ReadViews);

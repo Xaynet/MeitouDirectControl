@@ -46,6 +46,13 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
     Opened? _opened;
     (long Tick, long At, IReadOnlyList<LootItem> Items)? _taken;
 
+    /// <summary>Per quanto il mirino puo' scappare dall'oggetto mentre si tiene premuto, senza ricominciare.</summary>
+    const float SlipSeconds = 0.25f;
+
+    float _slipped;
+    LootWish _next;   // chiesto mentre il gioco non aveva ancora risposto alla presa di prima
+    bool _answered = true;
+
     public ModKeyAction? AllKey { get; set; }
 
     /// <summary>Apre la finestra del gioco; senza un tasto scelto dal giocatore vale F.</summary>
@@ -100,7 +107,12 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
         return remote ? "Waiting for the server" : "Its contents can't be read";
     }
 
-    public void Wheel(float steps) => _pick.Wheel(steps, _shown?.Items.Count ?? 0);
+    public void Wheel(float steps)
+    {
+        int before = _pick.Selected;
+        _pick.Wheel(steps, _shown?.Items.Count ?? 0);
+        if (_pick.Selected != before) _next = LootWish.Nothing;   // valeva per l'altra voce
+    }
 
     /// <summary>La finestra del loot che il gioco aprirebbe adesso e' nostra: resta nascosta.</summary>
     public bool HidesWindow(CharacterId open) => _opened is { } opened && (open.IsNone || open == opened.Body);
@@ -112,9 +124,19 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
         var self = Controller.Character(player.Session.CurrentSnapshot, control.Who);
         _fighting = self is { InCombat: true };
         // Nello scontro l'elenco coprirebbe la vista e ruberebbe la rotella.
-        if (!settings.QuickLoot || !control.LookLocked || control.Wheel.Open || self is not { Conscious: true, InCombat: false }) holder = null;
+        bool off = !settings.QuickLoot || !control.LookLocked || control.Wheel.Open || self is not { Conscious: true, InCombat: false };
+        if (off) holder = null;
 
-        if (!Equals(holder, _holder)) (_holder, _pick, _taken, _since, _told) = (holder, new LootPick(), null, Stopwatch.GetTimestamp(), false);
+        // Tenendo premuto, un attimo di mirino fuori bersaglio non fa ricominciare. Solo allora: una pressione nuova e' di cio' che si guarda adesso.
+        bool slips = !off && _holder is not null && !Equals(holder, _holder) && _pick.Pressing;
+        _slipped = slips ? _slipped + dt : 0;
+        if (slips && _slipped < SlipSeconds) holder = _holder;
+
+        if (!Equals(holder, _holder))
+        {
+            (_holder, _pick, _taken, _since, _told) = (holder, new LootPick(), null, Stopwatch.GetTimestamp(), false);
+            (_next, _answered) = (LootWish.Nothing, true);
+        }
         watch.Follow(player, control.Who, holder);
         _shown = LootWatch.Of(player.Session.CurrentSnapshot, control.Who, holder);
         if (_shown is not { Items.Count: > 0 } shown) return LootWish.Nothing;
@@ -124,14 +146,50 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
             Interaction.KeyHeld(host, WindowKey, Meitou.Game.Host.Input.Key.F),
             Interaction.KeyHeld(host, MoreKey, Meitou.Game.Host.Input.Key.T));
         if (wish == LootWish.Window) OpenWindow(player, self!.Id, shown.Holder);
-        if (wish is not (LootWish.Take or LootWish.TakeAll)) return wish;
+        if (wish is LootWish.Window or LootWish.Actions)
+        {
+            _next = LootWish.Nothing;
+            return wish;
+        }
 
-        if (_taken is { } taken && !LootPick.Settled(!taken.Items.Select(i => i.Token).SequenceEqual(shown.Items.Select(i => i.Token)),
-            player.Session is WorldSession, shown.Tick > taken.Tick, Stopwatch.GetElapsedTime(taken.At).TotalSeconds)) return LootWish.Nothing;
-        var tokens = wish == LootWish.Take ? [shown.Items[_pick.Selected].Token] : shown.Items.Where(i => !i.Worn).Select(i => i.Token).ToList();
-        if (tokens.Count == 0) frame.Notify("Only worn gear is left: take it one by one");
-        else Take(player, self!.Id, shown.Holder, tokens);
+        bool settled = true;
+        if (_taken is { } taken)
+        {
+            bool changed = !taken.Items.Select(i => i.Token).SequenceEqual(shown.Items.Select(i => i.Token)), local = player.Session is WorldSession;
+            double waited = Stopwatch.GetElapsedTime(taken.At).TotalSeconds;
+            settled = LootPick.Settled(changed, local, shown.Tick > taken.Tick, waited);
+            if (changed) _answered = true;
+            else if (!_answered && LootPick.Refused(changed, local, shown.Tick - taken.Tick, waited))
+            {
+                _answered = true;
+                frame.Notify(shown.Theft ? "Not stolen: somebody is watching. You can try again" : "Not taken: the game refused it", error: true);
+            }
+        }
+        // Chi preme prima della risposta non deve premere di nuovo: si prende appena arriva.
+        if (wish == LootWish.Nothing) wish = settled ? _next : LootWish.Nothing;
+        if (!settled)
+        {
+            if (wish != LootWish.Nothing) _next = wish;
+            return LootWish.Nothing;
+        }
+        _next = LootWish.Nothing;
+        if (wish != LootWish.Nothing) Ask(frame, player, self!.Id, shown, wish == LootWish.TakeAll);
         return wish;
+    }
+
+    /// <summary>Prende l'oggetto scelto, o tutti. Chi non ci sta non si chiede nemmeno: il gioco non lo darebbe, e un furto lo segnerebbe lo stesso.</summary>
+    void Ask(ModFrame frame, PlayerInterface player, CharacterId self, LootContents shown, bool all)
+    {
+        var wanted = all ? shown.Items.Where(i => !i.Worn).ToList() : [shown.Items[_pick.Selected]];
+        if (wanted.Count == 0)
+        {
+            frame.Notify("Only worn gear is left: take it one by one");
+            return;
+        }
+        var fitting = wanted.Where(i => i.Fits).Select(i => i.Token).ToList();
+        if (fitting.Count < wanted.Count)
+            frame.Notify(all ? $"No room for {(fitting.Count == 0 ? "any of it" : $"{wanted.Count - fitting.Count} of them")}" : $"No room for {wanted[0].Name}", error: true);
+        if (fitting.Count > 0) Take(player, self, shown.Holder, fitting);
     }
 
     /// <summary>La finestra completa, come dal menu del gioco. Un corpo gia' aperto da noi basta smettere di nasconderlo.</summary>
@@ -152,7 +210,7 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
         long tick = player.Session.CommandTick;
         if (holder is string container)
         {
-            _taken = (tick, Stopwatch.GetTimestamp(), _shown!.Items);
+            (_taken, _answered) = ((tick, Stopwatch.GetTimestamp(), _shown!.Items), false);
             // Dall'ultimo: togliere un oggetto sposta quelli che lo seguono.
             foreach (var token in tokens.OrderByDescending(t => t.Index)) player.Say(new TakeFromMachine(self, container, -1, token.Index) { Tick = tick });
         }
@@ -178,7 +236,7 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
     void Take(PlayerInterface player, List<InventoryItemToken> tokens)
     {
         long tick = player.Session.CommandTick;
-        _taken = (tick, Stopwatch.GetTimestamp(), _shown?.Items ?? []);
+        (_taken, _answered) = ((tick, Stopwatch.GetTimestamp(), _shown?.Items ?? []), false);
         foreach (var token in tokens) player.Say(new TakeLootItem(token) { Tick = tick });
     }
 
@@ -342,12 +400,12 @@ sealed class QuickLoot(Controller control, Settings settings, LootWatch watch)
             }
             var ink = main with { W = chosen ? 1 : 0.65f };
             string name = item.Quantity > 1 ? $"{item.Name}  x{item.Quantity}" : item.Name;
-            string note = item.Chance is { } chance ? $"{chance * 100:0}%" : item.Worn ? "worn" : "";
+            string note = !item.Fits ? "full" : item.Chance is { } chance ? $"{chance * 100:0}%" : item.Worn ? "worn" : "";
             float left = x + pad + picture + 8 * s, right = x + width - pad - 4 * s, wide = right - price - extra - left;
             Icon(controls, player, $"loot-icon-{i}", item.View, new(x + pad, y + s, picture, row - 4 * s));
             Interaction.Text(controls, $"loot-{i}", Companions.Short(name, 30), left + wide / 2, y + 6 * s, s * 0.95f, ink, wide, "Left");
             if (note.Length > 0)
-                Interaction.Text(controls, $"loot-note-{i}", note, right - price - extra / 2, y + 7 * s, s * 0.8f, ink with { W = ink.W * 0.8f }, extra, "Right");
+                Interaction.Text(controls, $"loot-note-{i}", note, right - price - extra / 2, y + 7 * s, s * 0.8f, (item.Fits ? ink : Interaction.Red) with { W = ink.W * 0.8f }, extra, "Right");
             if (values[first + i] is { } value)
                 Interaction.Text(controls, $"loot-value-{i}", LootPick.Money(value), right - price / 2, y + 7 * s, s * 0.85f,
                     Colour(item.View, value) with { W = chosen ? 1 : 0.75f }, price, "Right");

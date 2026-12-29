@@ -249,14 +249,16 @@ sealed class Companions(Controller control, Settings settings, FightWatch fights
         foreach (var c in snapshot.Characters)
         {
             if (c.Id == now || !Mine(player, c) || !Able(c) || c.InCombat) continue;
-            bool guard = false;
+            bool guard = false, queued = false;
             if (c.Id == before)
             {
                 if (fights.TargetOf(before) is not null) continue;
+                // Una cura, o un altro ordine in corso, si finisce: senza coda l'ordine di seguire la cancellerebbe. Solo il seguire non finisce mai.
+                queued = squad.StateOf(before) is not { Follows: true };
             }
             else if (squad.StateOf(c.Id) is { Stance: { Job: false } stance, Follows: true } && stance.Of == before) guard = stance.Guard;
             else continue;
-            player.Say(new FollowOrder([c.Id], now) { Guard = guard, Tick = player.Session.CommandTick });
+            player.Say(new FollowOrder([c.Id], now) { Guard = guard, Queued = queued, Tick = player.Session.CommandTick });
         }
     }
 

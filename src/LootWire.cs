@@ -4,8 +4,9 @@ using Meitou.Simulation.Items;
 
 namespace MeitouDirectControl;
 
-/// <summary>Un oggetto che si puo' prendere; <paramref name="Chance"/> e' la probabilita' di rubarlo senza essere visti, se il gioco la da'.</summary>
-sealed record LootItem(InventoryItemView View, bool Worn, float? Chance)
+/// <summary>Un oggetto che si puo' prendere; <paramref name="Chance"/> e' la probabilita' di rubarlo senza essere visti, se il gioco la da'.
+/// <paramref name="Fits"/>: chi guarda ha posto per almeno uno.</summary>
+sealed record LootItem(InventoryItemView View, bool Worn, float? Chance, bool Fits = true)
 {
     public InventoryItemToken Token { get; } = InventoryItemToken.Of(View);
 
@@ -118,6 +119,7 @@ static class LootWire
         w.Write(v.BagItems);
         w.Write(item.Worn);
         w.Write(item.Chance ?? -1);
+        w.Write(item.Fits);
     }
 
     static LootItem ReadItem(BinaryReader r)
@@ -140,6 +142,6 @@ static class LootWire
         };
         bool worn = r.ReadBoolean();
         float chance = r.ReadSingle();
-        return new LootItem(view, worn, chance < 0 ? null : chance);
+        return new LootItem(view, worn, chance < 0 ? null : chance, r.ReadBoolean());
     }
 }
