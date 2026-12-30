@@ -8,6 +8,7 @@ using Meitou.Game.Ui;
 using Meitou.Game.Ui.Hud;
 using Meitou.Simulation;
 using System.Numerics;
+using System.Reflection;
 using CursorMode = Silk.NET.Input.CursorMode;
 using EngineKey = Meitou.Game.Host.Input.Key;
 
@@ -202,6 +203,11 @@ static class Patches
         return false;
     }
 
+    /// <summary>La presa del puntatore per i clic con Alt, solo su X11. Meitou 0.59 le ha cambiato nome: si cerca con tutti e due, e senza si va avanti.</summary>
+    static readonly FieldInfo? s_altGrab = new[] { "_altClickGrab", "_itemLabelGrab" }
+        .Select(name => typeof(GameLoop).GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+        .FirstOrDefault(field => field is not null);
+
     /// <summary>Blocca il puntatore al centro dello schermo, dove fa da mirino; a sbloccarlo pensa il gioco.</summary>
     static void BeforePreparePointer(GameLoop __instance)
     {
@@ -215,7 +221,7 @@ static class Patches
         if (loop._orbitAnchor is null)
         {
             loop._cursorBeforeOrbit = loop._windowCursor;
-            loop._itemLabelGrab?.Update(false);
+            (s_altGrab?.GetValue(loop) as X11PointerGrab)?.Update(false);
             mouse.Cursor.CursorMode = loop._windowCursor = CursorMode.Disabled;
             loop._lastMouse = mouse.Position;
         }
